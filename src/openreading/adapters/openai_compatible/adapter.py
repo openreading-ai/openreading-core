@@ -64,8 +64,8 @@ adapter never reads `ctx.runtime` for a destination.
 
 Each usage counter is reported only when every call supplies it. The cost report uses the
 observed total or the sum of both observed counters for each call. Missing totals produce
-`cost_unavailable`. Each chat call checks a 300-second budget while reading the reply.
-An explicit document budget limits when the next page can start and clips its timeout.
+`cost_unavailable`. Each chat call allows 300 seconds by default while reading the reply.
+An explicit document budget gives each call the time remaining across all selected pages.
 If the budget runs out between pages, the response includes the completed pages.
 
 The liveness probe calls `GET {base_url}/models` with the key when configured.
@@ -785,7 +785,7 @@ def _remaining(deadline: float | None) -> float:
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise RetryableError("The request deadline expired.", backend_code="timeout")
-    return min(300.0, remaining)
+    return remaining
 
 
 def _token_counts(usage: Any) -> dict[str, int]:

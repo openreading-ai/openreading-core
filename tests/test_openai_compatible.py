@@ -270,6 +270,7 @@ def test_expired_budget_stops_before_rendering(monkeypatch):
     ("budget", "page_seconds", "timeout_on_second", "expected_timeouts", "returned_pages"),
     [
         (None, 75.0, False, [300, 300], 2),
+        (3600000, 301.0, False, [3600, 3299], 2),
         (1000, 0.75, False, [1, 0.25], 2),
         (120000, 130.0, False, [120], 1),
         (1000, 0.75, True, [1, 0.25], 1),
