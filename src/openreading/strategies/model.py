@@ -1,4 +1,4 @@
-"""Pydantic mirror of `strategy-config.v0.5.json`, and the reference for what `openreading.yaml`
+"""Pydantic mirror of `strategy-config.v0.6.json`, and the reference for what `openreading.yaml`
 may contain — every node kind, every key, every gate predicate, and every validation rule.
 
 A **strategy** is a named recipe for which backends run — in what order or in parallel — and
@@ -929,7 +929,7 @@ satisfies "locate"). `validate` also resolves the file's default backend chain.
 10. JSON Schema and editor experience
 =====================================
 
-The config schema is vendored at `src/openreading/schemas/strategy-config.v0.5.json`. Earlier
+The config schema is vendored at `src/openreading/schemas/strategy-config.v0.6.json`. Earlier
 artifacts remain byte-frozen, while the config `version` const stays `1`. This follows the same schema-authority
 convention as request/response/descriptor (and the same wheel force-include gotcha). Shorthands
 are encoded as titled `oneOf: [string, array, object]` branches so editor completion stays clean.

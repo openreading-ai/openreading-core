@@ -194,6 +194,9 @@ readers the field paths, optional-value rules, and distinctions between outer re
     ``channel_unavailable_in_mode`` and ``channel_not_produced_by_operation`` (the capability
     exists, the operation or mode this run chose does not carry it), ``typed_fields_empty``,
     ``confidence_unavailable``, ``page_attribution_unavailable``, ``cost_unavailable``,
+    ``field_citation_unavailable`` (a requested field citation lacked independent source evidence),
+    ``page_orientation_unconfirmed`` (an automatic orientation probe abstained or could not
+    run, so the PDF's own display orientation was retained),
     ``ocr_skipped`` (automatic local OCR disabled or missing its configured, verified assets).
   - the output is degraded: ``typed_fields_malformed`` (the vendor's structured output was not
     a JSON object, so the response is PARTIAL), ``typed_fields_unverified``,
@@ -488,6 +491,8 @@ Schema version history (oldest first)
   ``openai-compatible`` profile with ``kind``, ``base_url``, ``model`` and an optional
   ``key_env`` variable NAME. ``openreading.config`` adds the checks a schema cannot express, such
   as refusing a name that shadows a built-in backend id.
+- Strategy config v0.6 adds optional ``pdf_dpi``, ``pdf_orientation`` and ``reasoning_effort``
+  to provider profiles. These settings affect parsing and extraction.
 """
 
 from __future__ import annotations
@@ -570,7 +575,8 @@ DESCRIPTOR_SCHEMA_FILE = "adapter-descriptor.v0.8.json"
 # key outside this set was already refused, one rung later. The config `version` const stays 1.
 # v0.5 (Provider profiles): the optional `providers:` block, named `openai-compatible` endpoints
 # that become backend ids. Additive over v0.4, so every v0.4 file still validates.
-STRATEGY_CONFIG_SCHEMA_FILE = "strategy-config.v0.5.json"
+# v0.6 adds optional PDF render and reasoning settings to the provider profile.
+STRATEGY_CONFIG_SCHEMA_FILE = "strategy-config.v0.6.json"
 # v0.4 (Compare): the read-only cross-backend comparison report (the openreading.comparison
 # docstring).
 # v0.5 (Canon): the `structure` finding code + content-first `headline`; finding-

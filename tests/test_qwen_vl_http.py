@@ -13,16 +13,57 @@ class, just not yet named as its own finding. These tests pin the actual wire co
 from __future__ import annotations
 
 import json
+from base64 import b64encode
 
 import httpx
 import pytest
 import respx
 
-from openreading.adapters.qwen_vl.adapter import _HttpxQwenClient
+from openreading.adapters.qwen_vl.adapter import QwenVLAdapter, _HttpxQwenClient
 from openreading.types.errors import RetryableError, TerminalError
+from openreading.types.request import OpenReadingRequest
+from openreading.types.runtime import RunContext
 
 _ENDPOINT = "http://localhost:8000/v1"
 _OK = {"choices": [{"message": {"content": "<div>hi</div>"}, "finish_reason": "stop"}]}
+
+
+@respx.mock
+def test_extract_repeated_rows_in_one_request_with_original_page_numbers():
+    pymupdf = pytest.importorskip("pymupdf")
+    with pymupdf.open() as doc:
+        for name in ("Alpha", "Excluded", "Omega"):
+            doc.new_page().insert_text((40, 40), name)
+        encoded = b64encode(doc.tobytes()).decode()
+    rows = [{"label": "Alpha", "count": 2}, {"label": "Omega", "count": 4}]
+    route = respx.post(f"{_ENDPOINT}/chat/completions").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": json.dumps({"items": rows})}, "finish_reason": "stop"}
+                ]
+            },
+        )
+    )
+    req = OpenReadingRequest.model_validate(
+        {
+            "document": {"bytes_base64": encoded, "mime_type": "application/pdf"},
+            "backend": {"id": "qwen-vl"},
+            "pages": {"ranges": [{"start": 1}, {"start": 3}]},
+            "extraction_schema": {"json_schema": {"properties": {"items": {"type": "array"}}}},
+        }
+    )
+    adapter = QwenVLAdapter(client=_HttpxQwenClient(_ENDPOINT), dpi=72)
+    ctx = RunContext()
+    result = adapter.normalize(adapter.submit(req, ctx), ctx, req)
+    assert route.call_count == 1
+    parts = json.loads(route.calls[0].request.content)["messages"][0]["content"]
+    assert [p["type"] for p in parts] == ["text", "image_url", "text", "image_url", "text"]
+    assert [parts[i]["text"] for i in (0, 2)] == ["Source page 1", "Source page 3"]
+    assert result.document.page_count == 2
+    assert result.typed_fields["items"].value == rows
+    assert result.typed_fields["items"].citations is None
 
 
 @respx.mock

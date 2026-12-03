@@ -102,6 +102,199 @@ def test_a_file_with_profiles_loads_and_exposes_the_block(yaml_file):
     assert "key_env" not in loaded.providers["local-llm"]
 
 
+@pytest.mark.parametrize("extract", [False, True])
+@respx.mock
+def test_profile_selects_reasoning_effort_per_call(pdf, yaml_file, extract):
+    path = yaml_file(YAML + "    reasoning_effort: none\n")
+    route = respx.post("http://localhost:11434/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=_reply('{"name":"Orion"}' if extract else "Orion"))
+    )
+    api.run(
+        pdf,
+        backend="local-llm",
+        config=str(path),
+        extraction_schema={"instructions": "Read the name"} if extract else None,
+    )
+    assert json.loads(route.calls.last.request.content)["reasoning_effort"] == "none"
+    api.run(pdf, backend="local-llm", config=str(yaml_file()))
+    assert "reasoning_effort" not in json.loads(route.calls.last.request.content)
+
+
+@pytest.mark.parametrize(
+    "settings", [{"reasoning_effort": "low"}, {"pdf_orientation": "auto"}, {"pdf_dpi": 250}]
+)
+def test_registry_fingerprint_distinguishes_read_settings(settings):
+    from openreading.ledger.header import registry_fingerprint
+
+    install_profiles({"example-llm": PROFILE})
+    previous = registry_fingerprint()
+    install_profiles({"example-llm": {**PROFILE, **settings}})
+    assert registry_fingerprint() != previous
+
+
+@respx.mock
+def test_custom_pdf_dpi_reaches_renderer_and_raw_result(pdf, yaml_file):
+    import pymupdf
+
+    route = respx.post("http://localhost:11434/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=_reply("Orion"))
+    )
+    path = yaml_file(YAML + "    pdf_dpi: 200\n")
+    result = api.run(
+        pdf, backend="local-llm", config=str(path), pages={"ranges": [{"start": 1, "end": 1}]}
+    )
+    parts = json.loads(route.calls.last.request.content)["messages"][0]["content"]
+    url = next(p["image_url"]["url"] for p in parts if p["type"] == "image_url")
+    sent = pymupdf.Pixmap(base64.b64decode(url.split(",")[1]))
+    with pymupdf.open(pdf) as doc:
+        expected = doc[0].get_pixmap(dpi=200)
+    assert (sent.width, sent.height) == (expected.width, expected.height)
+    assert result["backend_raw"]["payload"]["pdf_render"][0]["dpi"] == 200
+
+
+@pytest.mark.parametrize("extract", [True, False])
+@respx.mock
+def test_auto_orients_wire_image_and_keeps_source_coordinates(monkeypatch, yaml_file, extract):
+    import pymupdf
+
+    from openreading.adapters import _page_orientation as detector
+
+    with pymupdf.open() as doc:
+        doc.new_page()
+        page = doc.new_page(width=220, height=160)
+        page.insert_text((30, 40), "Item: Orion")
+        page.set_rotation(90)
+        box = page.search_for("Item: Orion")[0] * page.rotation_matrix
+        original = page.rect
+        expected = page.get_pixmap(matrix=pymupdf.Matrix(2, 2).prerotate(90))
+        pdf_bytes = doc.tobytes()
+
+    def detect(page, *, deadline):
+        assert page.number == 1 and page.rotation == 90
+        return detector.PageOrientation(90, "rotated", "ocr_agreement")
+
+    monkeypatch.setattr(detector, "detect_pdf_orientation", detect)
+    path = yaml_file(YAML + "    pdf_dpi: 144\n    pdf_orientation: auto\n")
+    route = respx.post("http://localhost:11434/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=_reply('{"item":"Orion"}' if extract else "Orion"))
+    )
+    result = api.run(
+        pdf_bytes,
+        mime_type="application/pdf",
+        backend="local-llm",
+        config=str(path),
+        pages={"ranges": [{"start": 2, "end": 2}]},
+        extraction_schema={
+            "citations": True,
+            "json_schema": {"properties": {"item": {"type": "string"}}},
+        }
+        if extract
+        else None,
+    )
+    messages = json.loads(route.calls.last.request.content)["messages"]
+    url = next(p["image_url"]["url"] for p in messages[0]["content"] if p["type"] == "image_url")
+    sent = pymupdf.Pixmap(base64.b64decode(url.split(",")[1]))
+    assert (sent.width, sent.height, sent.samples) == (
+        expected.width,
+        expected.height,
+        expected.samples,
+    )
+    assert result["backend_raw"]["payload"]["pdf_render"] == [
+        {
+            "page": 2,
+            "dpi": 144,
+            "clockwise": 90,
+            "orientation": "rotated",
+            "reason": "ocr_agreement",
+        }
+    ]
+    if extract:
+        citation = result["typed_fields"]["item"]["citations"][0]
+        assert citation["page"] == citation["bbox"]["page"] == 2
+        assert [citation["bbox"][k] for k in ("x", "y", "w", "h")] == pytest.approx(
+            [
+                box.x0 / original.width,
+                box.y0 / original.height,
+                box.width / original.width,
+                box.height / original.height,
+            ]
+        )
+    else:
+        assert result["document"]["pages"][0]["page_number"] == 2
+
+
+@pytest.mark.parametrize(
+    "status,reason,ocr",
+    [
+        ("abstained", "test_reason", "auto"),
+        ("unavailable", "test_reason", "auto"),
+        ("unavailable", "ocr_disabled", "off"),
+    ],
+)
+@respx.mock
+def test_uncertain_orientation_keeps_pixels_and_warns(
+    monkeypatch, pdf, yaml_file, status, reason, ocr
+):
+    from openreading.adapters import _page_orientation as detector
+
+    respx.post("http://localhost:11434/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=_reply("Orion"))
+    )
+
+    def detect(*args, **kwargs):
+        assert ocr != "off", "request disabled OCR but started a local probe"
+        return detector.PageOrientation(0, status, reason)
+
+    monkeypatch.setattr(detector, "detect_pdf_orientation", detect)
+
+    def parse():
+        result = api.run(
+            pdf,
+            backend="local-llm",
+            pages={"ranges": [{"start": 1, "end": 1}]},
+            features={"ocr": ocr},
+        )
+        parts = json.loads(respx.calls.last.request.content)["messages"][0]["content"]
+        return result, next(p["image_url"]["url"] for p in parts if p["type"] == "image_url")
+
+    yaml_file()
+    original, pixels = parse()
+    assert "pdf_render" not in original["backend_raw"]["payload"]
+    yaml_file(YAML + "    pdf_orientation: auto\n")
+    oriented, auto_pixels = parse()
+    assert auto_pixels == pixels
+    assert oriented["backend_raw"]["payload"]["pdf_render"][0]["reason"] == reason
+    assert any(
+        w["code"] == "page_orientation_unconfirmed" and "page 1" in w["message"]
+        for w in oriented["warnings"]
+    )
+
+
+@pytest.mark.parametrize(
+    "setting,value",
+    [("pdf_dpi", True), ("pdf_dpi", 601), ("pdf_dpi", 0), ("pdf_orientation", "clockwise")],
+)
+def test_invalid_pdf_render_settings(pdf, yaml_file, setting, value):
+    import yaml
+
+    provider = {"local-example": {**PROFILE, setting: value}}
+    with pytest.raises(config.ConfigError, match=setting):
+        config.validate_providers(provider)
+    with pytest.raises(config.ConfigError, match=setting):
+        config.load(str(yaml_file(yaml.safe_dump({"version": 1, "providers": provider}))))
+
+
+@pytest.mark.parametrize("effort", ["", "made-up", None, 3, {}])
+def test_invalid_reasoning_effort_is_rejected_in_file_and_mapping(yaml_file, effort):
+    import yaml
+
+    provider = {"local-example": {**PROFILE, "reasoning_effort": effort}}
+    with pytest.raises(config.ConfigError, match="reasoning_effort"):
+        config.validate_providers(provider)
+    with pytest.raises(config.ConfigError, match="reasoning_effort"):
+        config.load(str(yaml_file(yaml.safe_dump({"version": 1, "providers": provider}))))
+
+
 def test_a_file_without_profiles_has_an_empty_block(yaml_file):
     loaded = config.load(str(yaml_file("version: 1\n")))
     assert loaded is not None and loaded.providers == {}

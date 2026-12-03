@@ -140,6 +140,78 @@ def test_extraction_schema_drives_json_typed_fields():
     assert resp.typed_fields["borrower_name"].value == "Jane Doe"
 
 
+def test_citations_locate_unique_printed_fields_with_the_original_page_number():
+    with fitz.open() as document:
+        document.new_page()
+        document.new_page().insert_text((50, 50), "Gross pay: 4400.00")
+        source = base64.b64encode(document.tobytes()).decode()
+    req = _req(
+        document={"bytes_base64": source, "mime_type": "application/pdf"},
+        pages={"ranges": [{"start": 2}]},
+        extraction_schema={
+            "json_schema": {
+                "properties": {"gross_pay": {"type": "string"}, "borrower_name": {"type": "string"}}
+            },
+            "citations": True,
+        },
+    )
+    resp = _run(QwenVLAdapter(client=FakeQwenClient(fixture="extract_response")), req)
+    citation = resp.typed_fields["gross_pay"].citations[0]
+    assert citation.page == citation.bbox.page == 2
+    assert citation.text == "Gross pay: 4400.00"
+    assert resp.typed_fields["borrower_name"].citations is None
+    assert any(
+        w.code == "field_citation_unavailable" and w.field == "typed_fields.borrower_name.citations"
+        for w in resp.warnings
+    )
+
+
+@pytest.mark.parametrize("document_client", [False, True])
+def test_citation_only_uses_images_seen_by_the_reply(document_client):
+    class PageClient:
+        replies = iter(['{"code":"A11"}', '{"zone":"North"}'])
+
+        def chat(self, image_data_url, prompt, model):
+            return next(self.replies), "stop"
+
+    class DocumentClient(PageClient):
+        def chat_pages(self, pages, prompt, model):
+            assert [number for number, _ in pages] == [1, 2]
+            return '{"code":"A11","zone":"North"}', "stop"
+
+    with fitz.open() as document:
+        document.new_page().insert_text((35, 50), "First record: A11")
+        page = document.new_page()
+        page.insert_text((35, 50), "Code: A11")
+        page.insert_text((35, 75), "Zone: North")
+        source = base64.b64encode(document.tobytes()).decode()
+    req = _req(
+        document={"bytes_base64": source, "mime_type": "application/pdf"},
+        pages=None,
+        extraction_schema={
+            "citations": True,
+            "json_schema": {"properties": {"code": {}, "zone": {}}},
+        },
+    )
+    adapter = QwenVLAdapter(client=DocumentClient() if document_client else PageClient())
+    job = adapter.submit(req, RunContext())
+    resp = adapter.normalize(job, RunContext(), req)
+    assert resp.typed_fields["zone"].citations[0].page == 2
+    assert resp.typed_fields["code"].value == "A11"
+    if document_client:
+        assert resp.typed_fields["code"].citations[0].page == 2
+    else:
+        assert resp.typed_fields["code"].citations is None
+        assert any(
+            w.code == "field_citation_unavailable" and w.field == "typed_fields.code.citations"
+            for w in resp.warnings
+        )
+    # Legacy raw jobs had the reply but no independent quotation or bounding box.
+    del job.raw.payload["source_citations"]
+    replay = adapter.normalize(job, RunContext(), req)
+    assert all(field.citations is None for field in replay.typed_fields.values())
+
+
 def test_cold_start_503_maps_to_retryable():
     from openreading.types.errors import RetryableError
 

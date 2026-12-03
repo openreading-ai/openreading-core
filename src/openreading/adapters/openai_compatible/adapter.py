@@ -10,22 +10,31 @@ Flow
 ----
 Both operations are INLINE: `submit()` makes the calls and returns a finished job.
 
-- parse: each selected page becomes one PNG image, rasterized at 150 dpi with `pymupdf`, and one
+- parse: each selected PDF page becomes one PNG image, rasterized at the profile's `pdf_dpi`
+  (default 150) with `pymupdf`, and one
   `POST {base_url}/chat/completions` call. The call carries an `image_url` content part with a
   base64 data URL and a prompt asking for GitHub-flavored Markdown. An image document is sent as
   it is, as a single page.
 - extract: one call carries every selected page image, the caller's instructions, and
   `response_format: {type: json_schema, json_schema: {name, schema}}` when the request has a JSON
   Schema. A request with instructions only sends `{type: json_object}`. The reply's JSON object
-  becomes `typed_fields` after local validation against the supplied schema.
+  becomes `typed_fields` after local validation against the supplied schema. With citations
+  enabled, Core looks for a unique printed PDF label and value together. A matching native
+  span supplies its text, source page and measured box. Other values have no verified citation.
 
-The parse request body holds only `model` and `messages`. Extraction also sends `response_format`.
+The parse request carries `model` and `messages`. Extraction also sends `response_format`.
+Both send `reasoning_effort` only when the operator chooses it for this model.
 Both omit `max_tokens` and `temperature` because some models reject those parameters.
+The default `pdf_orientation: preserve` follows the source's display rotation. `auto`
+uses a local Tesseract probe and retains the displayed orientation if its vote is uncertain.
+Both operations apply the same PDF render settings. Raw results record nondefault rendering
+per selected page; citation coordinates always refer to the source PDF's displayed page.
 
 Channel posture (law PS7: a profile claims only what the protocol carries)
 -------------------------------------------------------------------------
 A channel is one named part of the response, such as text, blocks or confidence. The protocol
-carries generated text and nothing else, so this adapter fills only that.
+carries generated text and no source geometry. A field citation can carry geometry independently
+recovered from the PDF's text layer when you request citations.
 
 - parse fills `markdown` (native, the model's own output) and `text` (derived with
   `openreading.derive.md_to_text`). Pages keep their source page numbers.
@@ -73,12 +82,16 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 from contextlib import ExitStack
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from openreading.adapters._json_fields import matches_schema as _matches_schema
+from openreading.adapters._json_fields import parse_json_object as _parse_json_object
+from openreading.adapters._pdf_citations import PrintedFields, apply_citations
 from openreading.adapters.base import BackendAdapter
 from openreading.derive import md_to_text
 from openreading.liveness import probe_http
@@ -123,6 +136,7 @@ X = ChannelGrade.IMPOSSIBLE
 D = ChannelGrade.DERIVABLE
 
 _DEFAULT_DPI = 150
+_MAX_RENDER_PIXELS = 32_000_000
 _PARSE_PROMPT = (
     "Transcribe this document page into GitHub-flavored Markdown. Keep the reading order, "
     "render tables as Markdown tables, and reply with the Markdown only."
@@ -160,6 +174,9 @@ class ProviderProfile:
     base_url: str
     model: str
     key_env: str | None = None
+    reasoning_effort: str | None = None
+    pdf_dpi: int = _DEFAULT_DPI
+    pdf_orientation: str = "preserve"
 
 
 class OpenAICompatibleClient(Protocol):
@@ -308,6 +325,12 @@ def _descriptor(profile: ProviderProfile) -> AdapterDescriptor:
     )
 
     descriptor._profile_base_url = profile.base_url.rstrip("/")
+    if profile.reasoning_effort is not None:
+        descriptor._profile_read_settings["reasoning_effort"] = profile.reasoning_effort
+    if profile.pdf_dpi != _DEFAULT_DPI:
+        descriptor._profile_read_settings["pdf_dpi"] = profile.pdf_dpi
+    if profile.pdf_orientation != "preserve":
+        descriptor._profile_read_settings["pdf_orientation"] = profile.pdf_orientation
     return descriptor
 
 
@@ -318,14 +341,14 @@ class OpenAICompatibleAdapter(BackendAdapter):
         self,
         profile: ProviderProfile,
         client: OpenAICompatibleClient | None = None,
-        dpi: int = _DEFAULT_DPI,
+        dpi: int | None = None,
         *,
         probe_client: Any | None = None,
     ) -> None:
         self.profile = profile
         self.descriptor = _descriptor(profile)
         self._client = client
-        self._dpi = dpi
+        self._dpi = profile.pdf_dpi if dpi is None else dpi
         self._probe_client = probe_client
 
     def health(self) -> Health:
@@ -402,8 +425,11 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 if (req.extraction_schema or req.backend.operation == "extract")
                 else "parse"
             )
+            es = req.extraction_schema
+            evidence = PrintedFields(es.json_schema or {}) if es and es.citations else None
             try:
-                images = self._render(req, deadline)
+                renders: list[dict[str, Any]] = []
+                images = self._render(req, deadline, evidence, renders)
             except (RetryableError, TerminalError):
                 raise
             except Exception as e:  # noqa: BLE001
@@ -411,13 +437,15 @@ class OpenAICompatibleAdapter(BackendAdapter):
 
             calls: list[tuple[int | None, dict[str, Any]]]
             if mode == "extract":
-                calls = [(None, self._extract_body(req, [url for url, _ in images]))]
+                calls = [(None, self._extract_body(req, images))]
             else:
                 calls = [(page, self._parse_body(url)) for url, page in images]
 
             pages: list[dict[str, Any]] = []
             totals: dict[str, int] | None = None
             for page, body in calls:
+                if self.profile.reasoning_effort is not None:
+                    body["reasoning_effort"] = self.profile.reasoning_effort
                 try:
                     _remaining(deadline)
                     reply = client.chat(body)
@@ -444,6 +472,9 @@ class OpenAICompatibleAdapter(BackendAdapter):
                         key: totals[key] + counts[key] for key in totals.keys() & counts.keys()
                     }
 
+        if evidence and pages:
+            reply_fields = _parse_json_object(pages[0]["content"]) or {}
+            pages[0]["source_citations"] = evidence.matching(reply_fields)
         job = self.new_job(
             WaitMode.INLINE, state=JobState.SUCCEEDED, idempotency_key=ctx.idempotency_key
         )
@@ -454,6 +485,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 "page_count": len(images),
                 "pages": pages,
                 "usage": totals or {},
+                **({"pdf_render": renders} if renders else {}),
             },
             media_type="application/json",
             encoding="json",
@@ -495,7 +527,9 @@ class OpenAICompatibleAdapter(BackendAdapter):
             ],
         }
 
-    def _extract_body(self, req: OpenReadingRequest, image_urls: list[str]) -> dict[str, Any]:
+    def _extract_body(
+        self, req: OpenReadingRequest, images: list[tuple[str, int]]
+    ) -> dict[str, Any]:
         es = req.extraction_schema
         instructions = (es.instructions if es else None) or ""
         schema = es.json_schema if es else None
@@ -506,7 +540,12 @@ class OpenAICompatibleAdapter(BackendAdapter):
             else {"type": "json_object"}
         )
         content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-        content += [{"type": "image_url", "image_url": {"url": u}} for u in image_urls]
+        for url, source_page in images:
+            # A subset's first image can be page 47 in the source. Preserve that distinction
+            # when an extraction asks for the page of a field or a repeated row.
+            if len(images) > 1 or source_page != 1:
+                content.append({"type": "text", "text": f"Source page {source_page}"})
+            content.append({"type": "image_url", "image_url": {"url": url}})
         return {
             "model": self.profile.model,
             "messages": [{"role": "user", "content": content}],
@@ -519,7 +558,13 @@ class OpenAICompatibleAdapter(BackendAdapter):
         msg = f"{context}: {e}" if context else str(e)
         return TerminalError(msg, backend_code=type(e).__name__)
 
-    def _render(self, req: OpenReadingRequest, deadline: float | None) -> list[tuple[str, int]]:
+    def _render(
+        self,
+        req: OpenReadingRequest,
+        deadline: float | None,
+        evidence: PrintedFields | None,
+        renders: list[dict[str, Any]],
+    ) -> list[tuple[str, int]]:
         """Each tuple is (data_url, source_page). `source_page` is the 1-based page number in
         the source document, kept under page subsetting so pages are never renumbered."""
         d = req.document
@@ -534,7 +579,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
             )
         mime = (d.mime_type or "").lower()
         if mime == "application/pdf" or data[:5] == b"%PDF-":
-            return self._rasterize(data, req, deadline)
+            return self._rasterize(data, req, deadline, evidence, renders)
         if mime in _IMAGE_MIME:
             _selected(1, req)
             return [(_data_url(data, "image/jpeg" if mime == "image/jpg" else mime), 1)]
@@ -544,7 +589,12 @@ class OpenAICompatibleAdapter(BackendAdapter):
         )
 
     def _rasterize(
-        self, data: bytes, req: OpenReadingRequest, deadline: float | None
+        self,
+        data: bytes,
+        req: OpenReadingRequest,
+        deadline: float | None,
+        evidence: PrintedFields | None,
+        renders: list[dict[str, Any]],
     ) -> list[tuple[str, int]]:
         try:
             import pymupdf
@@ -558,7 +608,47 @@ class OpenAICompatibleAdapter(BackendAdapter):
             out = []
             for index in _selected(doc.page_count, req):
                 _remaining(deadline)
-                png = doc[index].get_pixmap(dpi=self._dpi).tobytes("png")
+                page = doc[index]
+                if self._dpi > _DEFAULT_DPI or self.profile.pdf_orientation == "auto":
+                    # MuPDF rounds each scaled page edge out to a pixel boundary. Checking the
+                    # unrounded area can admit an oversized pixmap. Quarter turns swap the axes.
+                    scale = self._dpi / 72
+                    rect = page.rect * pymupdf.Matrix(scale, scale)
+                    width = math.ceil(rect.x1) - math.floor(rect.x0)
+                    height = math.ceil(rect.y1) - math.floor(rect.y0)
+                    if width * height > _MAX_RENDER_PIXELS:
+                        raise TerminalError(
+                            f"Rendering source page {index + 1} at {self._dpi} DPI exceeds "
+                            "32 megapixels. Lower pdf_dpi or use preserve at 150 DPI or less.",
+                            backend_code="render_limit",
+                        )
+                angle = 0
+                render: dict[str, Any] = {"page": index + 1, "dpi": self._dpi}
+                if self.profile.pdf_orientation == "auto":
+                    if req.features and req.features.ocr == "off":
+                        render.update(clockwise=0, orientation="unavailable", reason="ocr_disabled")
+                    else:
+                        from openreading.adapters._page_orientation import detect_pdf_orientation
+
+                        orientation = detect_pdf_orientation(page, deadline=deadline)
+                        angle = orientation.clockwise
+                        render.update(
+                            clockwise=angle,
+                            orientation=orientation.status,
+                            reason=orientation.reason,
+                        )
+                        _remaining(deadline)
+                if self.profile.pdf_orientation == "auto" or self._dpi != _DEFAULT_DPI:
+                    renders.append(render)
+                if angle:
+                    matrix = pymupdf.Matrix(self._dpi / 72, self._dpi / 72).prerotate(angle)
+                    pix = page.get_pixmap(matrix=matrix)
+                    pix.set_dpi(self._dpi, self._dpi)
+                else:
+                    pix = page.get_pixmap(dpi=self._dpi)
+                png = pix.tobytes("png")
+                if evidence:
+                    evidence.read_page(page)
                 out.append((_data_url(png, "image/png"), index + 1))
             return out
         finally:
@@ -595,7 +685,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
                     ),
                 )
             else:
-                typed_fields = {k: TypedField(value=v) for k, v in parsed.items()}
+                typed_fields = {key: TypedField(value=value) for key, value in parsed.items()}
         else:
             for c in calls:
                 md = c["content"]
@@ -648,6 +738,15 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 "status",
             )
         self._warn_unavailable(resp, mode, outputs)
+        for render in data.get("pdf_render", []):
+            if render.get("orientation") in {"unavailable", "abstained"}:
+                resp.add_warning(
+                    "page_orientation_unconfirmed",
+                    f"Source page {render['page']} kept its original orientation ({render['reason']}).",
+                    "document",
+                )
+        if slim_req.extraction_schema and slim_req.extraction_schema.citations:
+            apply_citations(resp, calls[0].get("source_citations", {}) if calls else {})
         if outputs.include_backend_raw:
             resp.backend_raw = BackendRaw(
                 encoding="json",
@@ -708,20 +807,6 @@ def _token_counts(usage: Any) -> dict[str, int]:
     return counts
 
 
-def _matches_schema(value: dict, schema: dict) -> bool:
-    from jsonschema import Draft202012Validator
-    from jsonschema.exceptions import SchemaError
-    from referencing import Registry
-    from referencing.exceptions import Unresolvable
-
-    try:
-        Draft202012Validator.check_schema(schema)
-        # An empty registry resolves local references and makes no network requests.
-        return Draft202012Validator(schema, registry=Registry()).is_valid(value)
-    except (SchemaError, Unresolvable, RecursionError):
-        return False
-
-
 def _data_url(data: bytes, mime: str) -> str:
     return f"data:{mime};base64,{base64.b64encode(data).decode()}"
 
@@ -745,16 +830,3 @@ def _selected(n: int, req: OpenReadingRequest) -> list[int]:
         )
     idx = idx or list(range(n))
     return sorted(set(idx[: req.pages.max_pages] if req.pages.max_pages else idx))
-
-
-def _parse_json_object(content: str) -> dict[str, Any] | None:
-    """The reply as a JSON object, tolerating a Markdown code fence around it. None when the
-    model answered with something else, which normalize reports as PARTIAL."""
-    raw = content.strip()
-    if raw.startswith("```"):
-        raw = raw.strip("`").split("\n", 1)[-1].rsplit("```", 1)[0]
-    try:
-        obj = json.loads(raw)
-    except json.JSONDecodeError:
-        return None
-    return obj if isinstance(obj, dict) else None

@@ -2,6 +2,16 @@
 
 ## Unreleased domain extraction
 
+- Strategy config v0.6 adds optional `pdf_dpi` (72–600), `pdf_orientation` (`preserve`
+  or `auto`) and `reasoning_effort` to chat-completions provider profiles. Parsing and extraction
+  default to a 150 DPI source-oriented image and the endpoint's reasoning setting. Auto
+  orientation uses local OCR and reports uncertain pages. Auto orientation and resolutions above
+  150 DPI have a 32 megapixel limit per output page.
+- The built-in `qwen-vl` adapter submits selected pages together for document-level schema
+  extraction. Both visual adapters validate replies against the requested schema and reject
+  duplicate JSON keys. Requested citations can locate a uniquely printed, labeled top-level
+  scalar on a native PDF text line. Unsupported field citations carry an explicit warning.
+
 - Add `parse --schema FILE`, which sends a JSON Schema file as `extraction_schema.json_schema`.
   The CLI could previously send extraction instructions only. A malformed schema exits 2 before any backend runs.
 - Add the `row_prf` eval dimension for `expected.typed_rows`, scoring the rows of repeated typed fields.

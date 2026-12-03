@@ -166,6 +166,50 @@ def test_unparseable_extraction_json_yields_no_typed_fields():
     req = _req(extraction_schema={"json_schema": {"type": "object", "properties": {"a": {}}}})
     resp = _run(QwenVLAdapter(client=_ContentClient("I could not read the document.")), req)
     assert resp.typed_fields is None  # nothing invented from a non-JSON completion
+    assert resp.status.state.value == "partial"
+    assert resp.status.error.code == "backend_validation"
+
+
+def test_wrong_field_type_is_a_partial_extraction():
+    req = _req(extraction_schema={"json_schema": {"properties": {"count": {"type": "integer"}}}})
+    resp = _run(QwenVLAdapter(client=_ContentClient('{"count": "unknown"}')), req)
+    assert resp.typed_fields is None
+    assert resp.status.error.code == "backend_validation"
+
+
+def test_repeated_json_key_is_a_partial_extraction():
+    req = _req(extraction_schema={"json_schema": {"type": "object"}})
+    reply = '{"items":{"rows":[{"id":"A"}],"rows":[{"id":"B"}]}}'
+    resp = _run(QwenVLAdapter(client=_ContentClient(reply)), req)
+    assert resp.typed_fields is None
+    assert resp.status.error.code == "backend_validation"
+
+
+def test_old_single_image_client_reports_overlapping_fields_across_pages():
+    class PageClient:
+        def __init__(self):
+            self.rows = iter(['{"items":[{"id":"A"}]}', '{"items":[{"id":"B"}]}'])
+
+        def chat(self, image_data_url, prompt, model):
+            return next(self.rows), "stop"
+
+    req = _req(
+        document={"bytes_base64": _pdf(2), "mime_type": "application/pdf"},
+        extraction_schema={"json_schema": {"type": "object"}},
+        outputs={"include_backend_raw": True},
+    )
+    resp = _run(QwenVLAdapter(client=PageClient()), req)
+    assert resp.status.state.value == "partial"
+    assert resp.typed_fields is None
+    assert len(resp.backend_raw.payload["pages"]) == 2
+
+
+def test_out_of_range_extraction_sends_no_pages():
+    client = _ContentClient()
+    req = _req(pages={"ranges": [{"start": 2}]}, extraction_schema={"instructions": "Read IDs."})
+    with pytest.raises(TerminalError, match="matches no page"):
+        QwenVLAdapter(client=client).submit(req, RunContext())
+    assert not client.calls
 
 
 def test_json_array_extraction_yields_no_typed_fields():

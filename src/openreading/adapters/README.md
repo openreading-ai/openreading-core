@@ -371,9 +371,8 @@ endpoint. Save it with `openreading keys set openrouter-gpt`, which binds it to
 `https://openrouter.ai`. An exported key is read only when `OPENREADING_PROVIDER_ORIGINS` lists
 that origin, or when the host is loopback. That setting counts only when your shell or service
 environment exports it, and a value in `.env` is ignored. `uv run python -m pydoc openreading.credentials`
-explains the binding. A profile claims only what the
-protocol carries: markdown and text from parse, typed fields from extract, and never blocks,
-boxes or confidence. A model that refuses images fails that one call, and the chain moves on.
+explains the binding. Parsing returns markdown and text. Extraction returns typed fields. A
+model that refuses images fails that one call, and the chain moves on.
 `uv run python -m pydoc openreading.config` prints the grammar and the shadow rule.
 `uv run python -m pydoc openreading.adapters.openai_compatible.adapter` prints the wire flow.
 
@@ -381,6 +380,46 @@ boxes or confidence. A model that refuses images fails that one call, and the ch
 `openreading backends --check openrouter-gpt` requests the provider's model list.
 A readable list reports `live` even if it omits your model. Only a parse or extraction
 exercises the model on a document and can incur vendor charges.
+
+A local vision model can use the same provider profile. For example:
+
+```yaml
+version: 1
+providers:
+  local-vision:
+    kind: openai-compatible
+    base_url: http://127.0.0.1:11434/v1
+    model: qwen3.5:27b
+    pdf_dpi: 200
+    pdf_orientation: auto
+    reasoning_effort: none
+```
+
+- `pdf_dpi` accepts integers from 72 through 600 and defaults to 150. Higher DPI produces
+  larger images and may help small lettering if the model retains the extra resolution.
+- `pdf_orientation` defaults to `preserve`, which follows the PDF's own display rotation.
+  With `auto`, Core uses local Tesseract with English and orientation data (`eng`, `osd`).
+  It applies a quarter turn only when the orientation detector and recognized text agree.
+  On sparse or ambiguous text, or when OCR is unavailable, it keeps the original view and emits
+  `page_orientation_unconfirmed`. A request with `features.ocr: off` skips the local probe and
+  reports `ocr_disabled` as the reason. Both settings apply to PDF pages during parsing and extraction.
+  Image files are sent as supplied.
+- When auto orientation is enabled or the requested resolution exceeds 150 DPI, each final page
+  must fit within 32 million pixels, counting whole pixels on each axis. Core rejects an
+  oversized render with `render_limit` before allocating its raster. The legacy `preserve`
+  path at 150 DPI or below supports larger pages. When backend raw output is included,
+  `backend_raw.payload.pdf_render` records nondefault settings and orientation decisions by
+  original page number.
+- `reasoning_effort` optionally sends `none`, `minimal`, `low`, `medium`, `high` or `xhigh`
+  to the endpoint. Choose a value supported by the specific model and server version.
+  Omit the setting to use the server's default.
+
+With `extraction_schema.citations: true`, Core can locate a top-level scalar whose schema key
+or title and returned value appear together on a unique native PDF text line. It reports the
+original page, quoted text and measured bounding box in the source PDF's displayed coordinates.
+After auto-rotation, these coordinates still point into the original. Scanned labels, nested
+rows, inferred relationships or unresolved matches receive `field_citation_unavailable` for
+each non-null field without a corroborated citation. A schema-valid value can still need review.
 
 ## Override form
 

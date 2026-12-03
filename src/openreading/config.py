@@ -24,15 +24,20 @@ chat-completions protocol:
         base_url: https://openrouter.ai/api/v1
         model: openai/gpt-5.1
         key_env: OPENROUTER_API_KEY       # the variable NAME, never the key
-      local-llama:
+      local-vision:
         kind: openai-compatible
         base_url: http://localhost:11434/v1
-        model: llama3.2-vision            # no key_env: the endpoint needs no key
+        model: qwen3.5:27b
+        reasoning_effort: none            # optional when the endpoint supports it
+        pdf_dpi: 200                      # optional, default 150
+        pdf_orientation: auto             # optional, default preserve
     policy:
       backends: [openrouter-gpt, pymupdf]
 
-Four keys make up a profile, and any other key is refused. `kind`, `base_url` and `model` are
-required. `base_url` must be an `http` or `https` URL with a host and no user or password in it,
+`kind`, `base_url` and `model` are required. `reasoning_effort` is optional and follows the
+endpoint default when omitted. `pdf_dpi` accepts integers from 72 through 600. `pdf_orientation`
+accepts `preserve` or `auto`; the latter uses a local OCR probe before sending PDF page images.
+`base_url` must be an `http` or `https` URL with a host and no user or password in it,
 because this file is committed. The scheme is lowercase, as the schema pattern requires, and a
 Python mapping is held to the same rule as a file. `key_env` must be an uppercase variable name outside the
 `OPENREADING_` prefix, which belongs to operator settings. Absent, the endpoint is called with no
@@ -158,7 +163,10 @@ _ALT_FILENAME = "openreading.yml"
 # The shapes a `providers:` entry may take. The slug pattern is the one new built-ins follow
 # (`scripts/new_adapter.py`), and the variable pattern is the conventional environment shape.
 _PROVIDER_KINDS = frozenset({"openai-compatible"})
-_PROVIDER_KEYS = frozenset({"kind", "base_url", "model", "key_env"})
+_PROVIDER_KEYS = frozenset(
+    {"kind", "base_url", "model", "key_env", "reasoning_effort", "pdf_dpi", "pdf_orientation"}
+)
+_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 _PROVIDER_REQUIRED = ("kind", "base_url", "model")
 # Every pattern here is applied with `fullmatch`, because `match` lets `$` end before a final
 # newline and `https://x.example/v1\n` passed.
@@ -344,7 +352,7 @@ def _validated_profile(
     if unknown:
         raise refuse(
             at,
-            f"unknown key(s) {', '.join(unknown)}. A profile takes kind, base_url, model, key_env",
+            f"unknown key(s) {', '.join(unknown)}. A profile takes {', '.join(sorted(_PROVIDER_KEYS))}",
         )
     for key in _PROVIDER_REQUIRED:
         if key not in profile:
@@ -371,6 +379,14 @@ def _validated_profile(
     model = profile["model"]
     if not isinstance(model, str) or not model.strip():
         raise refuse(f"{at}/model", "must be a non-empty model id")
+    if "reasoning_effort" in profile and profile["reasoning_effort"] not in _REASONING_EFFORTS:
+        raise refuse(f"{at}/reasoning_effort", f"choose one of {', '.join(_REASONING_EFFORTS)}")
+    if "pdf_orientation" in profile and profile["pdf_orientation"] not in ("preserve", "auto"):
+        raise refuse(f"{at}/pdf_orientation", "choose preserve or auto")
+    if "pdf_dpi" in profile and (
+        type(profile["pdf_dpi"]) is not int or not 72 <= profile["pdf_dpi"] <= 600
+    ):
+        raise refuse(f"{at}/pdf_dpi", "must be an integer from 72 through 600")
     key_env = profile.get("key_env")
     if key_env is not None:
         if not isinstance(key_env, str) or not _ENV_NAME_RE.fullmatch(key_env):

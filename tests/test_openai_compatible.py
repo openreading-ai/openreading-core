@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -154,6 +155,42 @@ def test_parse_sends_one_image_call_per_page_and_returns_markdown():
     assert d["backend"]["id"] == "example-llm" and d["backend"]["version"] == "vision-1"
     assert {w["field"] for w in d["warnings"]} == {"blocks"}  # requested by default, never made
     assert "confidence" not in json.dumps(d["document"])
+
+
+@pytest.mark.parametrize("dpi,orientation", [(288, "preserve"), (150, "auto"), (72, "auto")])
+def test_render_limit_checks_integer_pixels_before_either_raster(monkeypatch, dpi, orientation):
+    import pymupdf
+
+    from openreading.adapters.openai_compatible import adapter as provider
+
+    # The fractional area is below 20,000; the rendered raster is 101 by 200.
+    with pymupdf.open() as doc:
+        doc.new_page(width=100.1 * 72 / dpi, height=199.4 * 72 / dpi)
+        req = _req(
+            document={
+                "bytes_base64": base64.b64encode(doc.tobytes()).decode(),
+                "mime_type": "application/pdf",
+            }
+        )
+    monkeypatch.setattr(provider, "_MAX_RENDER_PIXELS", 20_000)
+    monkeypatch.setattr(
+        pymupdf.Page, "get_pixmap", lambda *a, **kw: pytest.fail("allocated pixels")
+    )
+    profile = replace(KEYED, pdf_dpi=dpi, pdf_orientation=orientation)
+    with pytest.raises(TerminalError, match="32 megapixels") as exc:
+        OpenAICompatibleAdapter(profile).submit(req, _ctx())
+    assert exc.value.backend_code == "render_limit"
+
+
+@pytest.mark.parametrize("dpi", [72, 150])
+@respx.mock
+def test_preserved_pdf_at_or_below_default_dpi_retains_original_render_path(monkeypatch, dpi):
+    from openreading.adapters.openai_compatible import adapter as provider
+
+    monkeypatch.setattr(provider, "_MAX_RENDER_PIXELS", 1)
+    respx.post(CHAT).mock(return_value=httpx.Response(200, json=_reply(MARKDOWN)))
+    result = _run(OpenAICompatibleAdapter(replace(KEYED, pdf_dpi=dpi)), _req())
+    assert result.document.markdown == MARKDOWN
 
 
 @respx.mock
@@ -325,6 +362,25 @@ def test_table_cells_request_is_warned_not_fabricated():
 # --- extract ----------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("pages", "labels"),
+    [
+        (None, ["Source page 1", "Source page 2"]),
+        ({"ranges": [{"start": 2, "end": 2}]}, ["Source page 2"]),
+    ],
+)
+@respx.mock
+def test_extract_labels_each_selected_image_with_its_original_page(pages, labels):
+    route = respx.post(CHAT).mock(return_value=httpx.Response(200, json=_reply('{"value":"x"}')))
+    _run(
+        OpenAICompatibleAdapter(KEYED),
+        _req(extraction_schema={"instructions": "Read the values"}, pages=pages),
+    )
+    parts = _sent(route)["messages"][0]["content"][1:]
+    assert [p["text"] for p in parts if p["type"] == "text"] == labels
+    assert [p["type"] for p in parts] == ["text", "image_url"] * len(labels)
+
+
 @respx.mock
 def test_extract_sends_json_schema_response_format_and_returns_typed_fields():
     schema = {"type": "object", "properties": {"total": {"type": "number"}}}
@@ -354,6 +410,19 @@ def test_extract_with_instructions_only_asks_for_a_json_object():
     resp = _run(OpenAICompatibleAdapter(KEYED), _req(extraction_schema={"instructions": "fields"}))
     assert _sent(route)["response_format"] == {"type": "json_object"}
     assert resp.typed_fields["a"].value == 1
+
+
+@pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity", "1e1000"])
+@respx.mock
+def test_nonfinite_model_numbers_cannot_succeed_as_document_data(token):
+    respx.post(CHAT).mock(
+        return_value=httpx.Response(200, json=_reply('{"rows":[{"value":' + token + "}]}"))
+    )
+    resp = _run(
+        OpenAICompatibleAdapter(KEYED), _req(extraction_schema={"instructions": "Read values"})
+    )
+    assert resp.status.state is ResponseState.PARTIAL
+    assert not resp.typed_fields
 
 
 @respx.mock
@@ -635,3 +704,118 @@ def test_live_parse_against_the_openai_api():  # pragma: no cover - keyed live l
     )
     resp = _run(OpenAICompatibleAdapter(profile), _req(), ctx=_ctx(os.environ["OPENAI_API_KEY"]))
     assert resp.document.markdown
+
+
+@respx.mock
+def test_requested_citations_identify_unique_printed_pairs_on_selected_rotated_page():
+    import pymupdf
+
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((24, 64), "Item reference: alternate")
+        page = doc.new_page(width=360, height=480)
+        page.insert_text((24, 64), "Item reference: A-275")
+        page.insert_text((24, 96), "Set size = 4")
+        page.set_rotation(90)
+        expected = page.search_for("Set size = 4")[0] * page.rotation_matrix
+        display_width, display_height = page.rect.width, page.rect.height
+        pdf_bytes = doc.tobytes()
+    fields = {"part": "A-275", "setSize": 4}
+    req = _req(
+        document={
+            "bytes_base64": base64.b64encode(pdf_bytes).decode(),
+            "mime_type": "application/pdf",
+        },
+        pages={"ranges": [{"start": 2, "end": 2}]},
+        extraction_schema={
+            "citations": True,
+            "json_schema": {
+                "properties": {
+                    "part": {"title": "Item reference", "type": "string"},
+                    "setSize": {"type": "integer"},
+                }
+            },
+        },
+    )
+    respx.post(CHAT).mock(return_value=httpx.Response(200, json=_reply(json.dumps(fields))))
+    resp = _run(OpenAICompatibleAdapter(KEYED), req)
+    assert resp.status.state is ResponseState.SUCCEEDED
+    assert resp.typed_fields["part"].citations[0].text == "Item reference: A-275"
+    cite = resp.typed_fields["setSize"].citations[0]
+    assert cite.page == cite.bbox.page == 2
+    assert cite.text == "Set size = 4"
+    assert [cite.bbox.x, cite.bbox.y, cite.bbox.w, cite.bbox.h] == pytest.approx(
+        [
+            expected.x0 / display_width,
+            expected.y0 / display_height,
+            expected.width / display_width,
+            expected.height / display_height,
+        ]
+    )
+    assert not any(w.code == "field_citation_unavailable" for w in resp.warnings or [])
+    req.extraction_schema.citations = False
+    assert _run(OpenAICompatibleAdapter(KEYED), req).typed_fields["part"].citations is None
+
+
+@respx.mock
+def test_requested_citations_abstain_when_print_does_not_corroborate_returned_field():
+    import pymupdf
+
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((24, 64), "Count: 4")
+        page.insert_text((24, 96), "Unit price: 150")
+        page.insert_text((24, 128), "Amount: 10")
+        page.insert_text((24, 160), "Maker: hidden", render_mode=3)
+        page.insert_text((24, 192), "SKU: keep private")
+        page.draw_rect((45, 183, 119, 194), fill=(0, 0, 0))
+        page.insert_text((24, 218), "Grade: redact")
+        page.add_redact_annot((61, 204, 100, 222))
+        doc.new_page().insert_text((24, 64), "Count: 5")
+        pdf_bytes = doc.tobytes()
+    fields = {
+        "count": 4,
+        "quantity": 150,
+        "price": 50,
+        "total": 10,
+        "cost": 10,
+        "maker": "hidden",
+        "sku": "keep private",
+        "grade": "redact",
+        "details": [{"line": 1}],
+        "missing": None,
+    }
+    props = dict.fromkeys(fields, {})
+    props.update(total={"title": "Amount"}, cost={"title": "Amount"}, price={"title": "Unit price"})
+    req = _req(
+        document={
+            "bytes_base64": base64.b64encode(pdf_bytes).decode(),
+            "mime_type": "application/pdf",
+        },
+        pages=None,
+        extraction_schema={"citations": True, "json_schema": {"properties": props}},
+    )
+    respx.post(CHAT).mock(return_value=httpx.Response(200, json=_reply(json.dumps(fields))))
+    resp = _run(OpenAICompatibleAdapter(KEYED), req)
+    assert {k: field.value for k, field in resp.typed_fields.items()} == fields
+    assert all(field.citations is None for field in resp.typed_fields.values())
+    assert {w.field for w in resp.warnings if w.code == "field_citation_unavailable"} == {
+        f"typed_fields.{k}.citations" for k in fields if k != "missing"
+    }
+
+
+@respx.mock
+def test_image_only_extraction_never_promotes_model_evidence_to_verified_citation():
+    req = _req(
+        document={"bytes_base64": base64.b64encode(PNG_1PX).decode(), "mime_type": "image/png"},
+        extraction_schema={
+            "citations": True,
+            "json_schema": {
+                "properties": {"quantity": {"type": "integer"}, "quote": {"type": "string"}}
+            },
+        },
+    )
+    respx.post(CHAT).mock(
+        return_value=httpx.Response(200, json=_reply('{"quantity":4,"quote":"Quantity: 4"}'))
+    )
+    fields = _run(OpenAICompatibleAdapter(KEYED), req).typed_fields
+    assert fields["quantity"].citations is None and fields["quote"].citations is None
