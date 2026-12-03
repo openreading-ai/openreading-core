@@ -1,24 +1,10 @@
-"""Validate model-generated field objects before exposing them as structured document data."""
+"""Parse model-generated JSON field objects for the shared schema check."""
 
 from __future__ import annotations
 
 import json
 import math
 from typing import Any
-
-
-def matches_schema(value: dict, schema: dict) -> bool:
-    from jsonschema import Draft202012Validator
-    from jsonschema.exceptions import SchemaError
-    from referencing import Registry
-    from referencing.exceptions import Unresolvable
-
-    try:
-        Draft202012Validator.check_schema(schema)
-        # An empty registry resolves local references and makes no network requests.
-        return Draft202012Validator(schema, registry=Registry()).is_valid(value)
-    except (SchemaError, Unresolvable, RecursionError):
-        return False
 
 
 def parse_json_object(content: str) -> dict[str, Any] | None:

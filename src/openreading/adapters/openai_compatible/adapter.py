@@ -18,7 +18,7 @@ Both operations are INLINE: `submit()` makes the calls and returns a finished jo
 - extract: one call carries every selected page image, the caller's instructions, and
   `response_format: {type: json_schema, json_schema: {name, schema}}` when the request has a JSON
   Schema. A request with instructions only sends `{type: json_object}`. The reply's JSON object
-  becomes `typed_fields` after local validation against the supplied schema. With citations
+  becomes `typed_fields`, with schema mismatches reported separately in `schema_check`. With citations
   enabled, Core looks for a unique printed PDF label and value together. A matching native
   span supplies its text, source page and measured box. Other values have no verified citation.
 
@@ -45,10 +45,12 @@ recovered from the PDF's text layer when you request citations.
   measured one downstream. A requested X channel gets a `channel_unavailable` warning.
 - `finish_reason: length` marks the response PARTIAL with an `output_truncated` warning.
 
-Extraction validates the returned object locally with JSON Schema Draft 2020-12 and no network
-retrieval. A validation failure returns PARTIAL without typed fields and sets
-`status.error.code` to `backend_validation`. An explicit model refusal becomes a `TerminalError`
-with code `model_refused`. A 401 or 403 maps to `auth_rejected`, and `openreading.readiness`
+Extraction keeps any reply that parses as a JSON object, with status SUCCEEDED, even when it
+misses the requested schema. The router's shared check (`openreading.router.finalize`) then
+reports each mismatch in `schema_check`, the same way for every backend. A reply that is not a
+JSON object returns PARTIAL and sets `status.error.code` to `backend_validation`, because there
+are no fields to return. The shared check then gives it an empty `typed_fields` with every
+field missing. An explicit model refusal becomes a `TerminalError` with code `model_refused`. A 401 or 403 maps to `auth_rejected`, and `openreading.readiness`
 names the profile's `key_env` in the hint.
 
 Descriptor
@@ -89,7 +91,6 @@ from time import monotonic
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from openreading.adapters._json_fields import matches_schema as _matches_schema
 from openreading.adapters._json_fields import parse_json_object as _parse_json_object
 from openreading.adapters._pdf_citations import PrintedFields, apply_citations
 from openreading.adapters.base import BackendAdapter
@@ -675,13 +676,15 @@ class OpenAICompatibleAdapter(BackendAdapter):
         if mode == "extract":
             content = calls[0]["content"] if calls else ""
             parsed = _parse_json_object(content)
-            schema = slim_req.extraction_schema.json_schema if slim_req.extraction_schema else None
-            if parsed is None or (schema is not None and not _matches_schema(parsed, schema)):
+            # A JSON object is kept even when it misses the schema: the router's shared check
+            # (openreading.router.finalize) reports the mismatch in `schema_check`. Only a reply
+            # with no object at all is PARTIAL, because there are no fields to return.
+            if parsed is None:
                 status = Status(
                     state=ResponseState.PARTIAL,
                     error=ResponseError(
                         code="backend_validation",
-                        message="The reply must be a JSON object that satisfies the requested extraction schema.",
+                        message="The reply must be a JSON object.",
                     ),
                 )
             else:

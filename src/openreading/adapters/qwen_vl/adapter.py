@@ -11,8 +11,9 @@ extraction_schema drives a JSON-extraction prompt → typed_fields. Qwen3-VL wei
 
 The endpoint receives all selected page images together for schema extraction. Physical page
 labels distinguish each image in a subset. The reply supplies one document-level field map,
-so a repeated table can keep its rows across pages. Malformed or schema-invalid replies
-produce a partial result. A requested field citation can identify a printed PDF label and value
+so a repeated table can keep its rows across pages. Malformed replies produce a partial
+result. The shared schema check reports mismatches against the parsed values.
+A requested field citation can identify a printed PDF label and value
 when both match a unique visible line on a selected page.
 """
 
@@ -24,7 +25,7 @@ import json
 from html.parser import HTMLParser
 from typing import Any, Protocol, runtime_checkable
 
-from openreading.adapters._json_fields import matches_schema, parse_json_object
+from openreading.adapters._json_fields import parse_json_object
 from openreading.adapters._pdf_citations import PrintedFields, apply_citations
 from openreading.adapters.base import BackendAdapter
 from openreading.derive import (
@@ -625,8 +626,7 @@ class QwenVLAdapter(BackendAdapter):
         pages, text_parts, md_parts = [], [], []
         typed_fields, error = None, None
         if mode == "extract":
-            schema = slim_req.extraction_schema.json_schema if slim_req.extraction_schema else None
-            typed_fields, error = self._extract_fields(data.get("pages", []), schema)
+            typed_fields, error = self._extract_fields(data.get("pages", []))
 
         # A document-level field map does not contribute generated JSON to the text channel.
         for pr in [] if mode == "extract" else data.get("pages", []):
@@ -719,7 +719,7 @@ class QwenVLAdapter(BackendAdapter):
 
     @staticmethod
     def _extract_fields(
-        replies: list[dict], schema: dict | None
+        replies: list[dict],
     ) -> tuple[dict[str, TypedField] | None, ResponseError | None]:
         values: dict[str, Any] = {}
         for reply in replies:
@@ -740,11 +740,6 @@ class QwenVLAdapter(BackendAdapter):
                     message="Separate page replies contain overlapping fields. Their document-level relationship is unknown.",
                 )
             values.update(fields)
-        if schema is not None and not matches_schema(values, schema):
-            return None, ResponseError(
-                code="backend_validation",
-                message="The reply does not satisfy the requested extraction schema.",
-            )
         return {key: TypedField(value=value) for key, value in values.items()}, None
 
     def _parse_html(self, content: str, w: int, h: int, page: int):

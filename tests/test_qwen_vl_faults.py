@@ -14,6 +14,7 @@ import pytest
 from PIL import Image, UnidentifiedImageError
 
 from openreading.adapters.qwen_vl import QwenVLAdapter
+from openreading.router import finalize
 from openreading.types import BlockType
 from openreading.types.errors import RetryableError, TerminalError
 from openreading.types.request import OpenReadingRequest
@@ -170,11 +171,33 @@ def test_unparseable_extraction_json_yields_no_typed_fields():
     assert resp.status.error.code == "backend_validation"
 
 
-def test_wrong_field_type_is_a_partial_extraction():
-    req = _req(extraction_schema={"json_schema": {"properties": {"count": {"type": "integer"}}}})
-    resp = _run(QwenVLAdapter(client=_ContentClient('{"count": "unknown"}')), req)
-    assert resp.typed_fields is None
-    assert resp.status.error.code == "backend_validation"
+def test_schema_check_keeps_an_invalid_field_and_its_source_evidence():
+    with fitz.open() as document:
+        document.new_page().insert_text((50, 50), "Count: pending")
+        pdf = base64.b64encode(document.tobytes()).decode()
+    req = _req(
+        document={"bytes_base64": pdf, "mime_type": "application/pdf"},
+        extraction_schema={
+            "json_schema": {
+                "properties": {"count": {"type": "integer"}, "serial": {"type": "string"}},
+                "required": ["count", "serial"],
+            },
+            "citations": True,
+        },
+    )
+    adapter = QwenVLAdapter(client=_ContentClient('{"count": "pending"}'))
+    ctx = RunContext()
+    resp = finalize.finalize_response(adapter, finalize.submit(adapter, req, ctx), ctx, req)
+    assert resp.status.state.value == "succeeded"
+    assert resp.status.error is None
+    assert resp.schema_check.valid is False
+    assert {f.path: f.status for f in resp.schema_check.fields} == {
+        "count": "invalid",
+        "serial": "missing",
+    }
+    count = resp.typed_fields["count"]
+    assert count.value == "pending"
+    assert [(c.page, c.text) for c in count.citations] == [(1, "Count: pending")]
 
 
 def test_repeated_json_key_is_a_partial_extraction():
