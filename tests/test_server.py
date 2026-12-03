@@ -18,7 +18,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient  # noqa: E402
 
 from openreading import schemas  # noqa: E402
-from openreading.adapters.registry import make_adapter  # noqa: E402
+from openreading.adapters.registry import BUILTIN_ADAPTERS, make_adapter  # noqa: E402
 from openreading.server import create_app  # noqa: E402
 from openreading.testing.sample_pdf import build_sample_pdf  # noqa: E402
 
@@ -48,7 +48,8 @@ def test_backends_lists_all_with_readiness(client, monkeypatch):
     r = client.get("/v1/backends")
     assert r.status_code == 200
     rows = {b["slug"]: b for b in r.json()}
-    assert len(rows) == 21
+    assert set(rows) == set(BUILTIN_ADAPTERS)
+    assert rows["ezdxf"]["ready"] is True
     assert rows["pymupdf"]["ready"] is True
     assert set(rows["reducto"]) == {
         "slug",

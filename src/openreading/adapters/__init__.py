@@ -383,8 +383,8 @@ reports `configured_unverified` ("configured, but not verified -- inferred from 
 environment, not measured"), which is honest and useful. A one-page parse to prove liveness
 spends the caller's money on a diagnostic they never asked to pay for, and is worse than not
 answering. Deliberately NOT a `billable: bool` descriptor field -- a field would legitimise the
-thing the rule forbids. Five built-ins probe today (docling, qwen-vl, pymupdf, tesseract,
-anthropic-claude); the other ten declare none, because no free call is verifiable from a
+thing the rule forbids. Six built-ins probe today (docling, qwen-vl, ezdxf, pymupdf, tesseract,
+anthropic-claude); the other backends declare none, because no free call is verifiable from a
 primary source and a guessed URL would be a fabricated descriptor value.
 
 Two pieces:
@@ -523,8 +523,8 @@ a 200 whose body cannot be parsed.
 
 In-tree examples, one per kind: `docling` (`endpoint`, `GET {DOCLING_SERVE_URL}/health`),
 `qwen_vl` (`endpoint`, `GET {QWEN_VL_ENDPOINT}/models`, reporting the served model as
-`version`), `pymupdf`/`tesseract` (`local`), `anthropic_claude` (`vendor`, `models.list()` -- a
-documented non-billing endpoint). The other ten built-ins deliberately declare NO probe, for
+`version`), `ezdxf`/`pymupdf`/`tesseract` (`local`), `anthropic_claude` (`vendor`, `models.list()` -- a
+documented non-billing endpoint). The other built-ins deliberately declare NO probe, for
 the reasoning above; apply the same reasoning.
 
 Native batch (optional): `BatchIntake` + `submit_many`/`normalize_many`
