@@ -95,6 +95,7 @@ from openreading.adapters._json_fields import parse_json_object as _parse_json_o
 from openreading.adapters._pdf_citations import PrintedFields, apply_citations
 from openreading.adapters.base import BackendAdapter
 from openreading.derive import md_to_text
+from openreading.derive.pages import SINGLE_IMAGE_MIME
 from openreading.liveness import probe_http
 from openreading.types.blocks import TypedField
 from openreading.types.cost import CostReport
@@ -145,7 +146,6 @@ _PARSE_PROMPT = (
 _EXTRACT_PROMPT = (
     "Extract the requested fields from the document pages and reply with one JSON object."
 )
-_IMAGE_MIME = {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"}
 
 # Which channels each mode fills. The two modes never share a channel, so a channel the caller
 # requested that the active mode cannot fill is named in a warning instead of dropped.
@@ -581,7 +581,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
         mime = (d.mime_type or "").lower()
         if mime == "application/pdf" or data[:5] == b"%PDF-":
             return self._rasterize(data, req, deadline, evidence, renders)
-        if mime in _IMAGE_MIME:
+        if mime in SINGLE_IMAGE_MIME:
             _selected(1, req)
             return [(_data_url(data, "image/jpeg" if mime == "image/jpg" else mime), 1)]
         raise TerminalError(

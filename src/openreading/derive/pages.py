@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+# These formats travel as one original image in the visual provider protocol.
+SINGLE_IMAGE_MIME = frozenset({"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"})
+
 
 def pdf_page_count(data: bytes) -> int | None:
     """Exact page count from PDF bytes via an in-tree PDF library (pymupdf). Returns None when no
