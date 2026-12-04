@@ -139,8 +139,8 @@ inside it). For `unauthorized`, the platform fills an EMPTY detail with
 `readiness.auth_rejected_hint`, the existing key-free sentence — a default, not an override: the
 three built-in probes that can observe a rejected credential (docling and qwen-vl via `probe_http`,
 anthropic-claude in its own adapter) all return `ProbeResult.unauthorized()` with no detail, so
-they all get the hint; the two `local` probes (pymupdf, tesseract) have no credential to reject
-and only ever report `live` or `unreachable`. A third-party probe's own detail wins (and is still
+they all get the hint. The local ezdxf, pymupdf and tesseract probes report library or executable
+availability and receive no credential. A third-party probe's own detail wins (and is still
 redacted). No report carries an endpoint URL (a URL can embed `user:token@host`). Reports name the
 env VAR and never the value, which is the posture `openreading.credentials` and the
 `openreading backends` table hold.
@@ -155,13 +155,14 @@ and, for a backend whose key is sitting in the environment, misleading. Delibera
 `billable: bool` descriptor field: that would legitimise the thing the rule forbids, and a field
 whose only honest value is `false` is not a field.
 
-Implemented (5):
+Implemented probes:
 
     docling           endpoint  GET {DOCLING_SERVE_URL}/health   the container's own route
     qwen-vl           endpoint  GET {QWEN_VL_ENDPOINT}/models    OpenAI-compatible list (endpoint
                                                                  already ends in /v1); served
                                                                  model id -> `version`
     pymupdf           local     import fitz + version            in-process, instant
+    ezdxf             local     import ezdxf + version           in-process, instant
     tesseract         local     the runner's own version()       subprocess, the tesseract binary
     anthropic-claude  vendor    client.models.list()             documented non-billing endpoint
                                 (GET /v1/models)                 on the SDK already depended on
@@ -272,8 +273,8 @@ Offline-gate safety
   same lane also drives the two `endpoint` adapters end-to-end through the REAL client under
   respx (docling unreachable and live; qwen-vl served-model, unauthorized on a gated endpoint,
   error while the model server is still loading), so the adapter-to-`probe_http` wiring is
-  proven as well as `probe_http` itself. The two `local` probes are exercised through injected
-  runners, never by asserting a binary exists.
+  proven as well as `probe_http` itself. Local tests exercise library imports and inject the
+  executable runner so they can check the reported outcomes without a system binary.
   Each ladder row has one test proving it reachable and one proving it is not confused with its
   neighbour. Both surfaces are covered offline too: server tests pin the endpoint shapes, 404
   for an unknown slug, 403 scope-denied-before-any-credential and the `timeout_s` validation; CLI

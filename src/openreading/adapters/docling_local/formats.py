@@ -33,7 +33,8 @@ SIMPLE_FORMATS = (
     "iwork_pages",
     "ebcdic",
 )
-INPUT_FORMATS = ("pdf", "image", *SIMPLE_FORMATS)
+DOCLING_FORMATS = ("pdf", "image", *SIMPLE_FORMATS)
+INPUT_FORMATS = (*DOCLING_FORMATS, "dxf")
 
 
 def selection_extensions() -> tuple[str, ...]:
@@ -44,9 +45,10 @@ def selection_extensions() -> tuple[str, ...]:
         sorted(
             {
                 extension.lower()
-                for name in INPUT_FORMATS
+                for name in DOCLING_FORMATS
                 for extension in FormatToExtensions[InputFormat(name)]
             }
+            | {"dxf"}
         )
     )
 
@@ -55,7 +57,12 @@ def extension_for_mime(mime_type: str) -> str | None:
     """Use the provider's format table when operating-system MIME mappings differ."""
     from docling.datamodel.base_models import FormatToExtensions, FormatToMimeType, InputFormat
 
-    for name in INPUT_FORMATS:
+    mime_type = mime_type.partition(";")[0].strip().lower()
+    if mime_type in {"image/vnd.dxf", "image/x-dxf", "application/dxf", "application/x-dxf"}:
+        return ".dxf"
+    if mime_type in {"image/vnd.dwg", "image/x-dwg", "application/dwg", "application/x-dwg"}:
+        return ".dwg"
+    for name in DOCLING_FORMATS:
         kind = InputFormat(name)
         if mime_type in FormatToMimeType.get(kind, []):
             return "." + FormatToExtensions[kind][0]

@@ -37,6 +37,7 @@ azure-document-intelligence    hosted_api         no          AZURE_DOCUMENT_INT
 chunkr                         hosted_api         no          CHUNKR_API_KEY
 docling                        oss_library        no          DOCLING_SERVE_URL
 docling_local                  oss_library        no          DOCLING_LOCAL_ASSETS
+ezdxf                          oss_library        yes         -
 google-document-ai             hosted_api         no          GCP_PROJECT_ID, GCP_PROCESSOR_ID
 google-gemini                  hosted_api         no          GEMINI_API_KEY
 liteparse                      oss_library        yes         LITEPARSE_TESSDATA, LITEPARSE_WORKER_MEMORY_BYTES
@@ -83,6 +84,23 @@ The CLI manual owns local setup recipes. Run `uv run openreading help local-ocr`
 backend, then open that backend's chapter for its required assets and a small verification run.
 `GET /healthz` only proves that Core answers. It does not prove an OCR engine can read a page.
 
+### Read a CAD drawing
+
+Install `openreading[ezdxf]` and run `openreading parse drawing.dxf --backend ezdxf`.
+Each evidence block identifies its layout and source entities. A dimension carries its plotted
+caption, including text overrides. Circle coordinates describe geometry in the drawing.
+The optional backend raw payload includes structured entity attributes and the source digest.
+To compare revisions, first compare the file digests, then compare the dimension captions as a
+multiset within the same layout. That comparison finds added or removed captions. Check
+placement and geometry separately. Handles can change when a drawing is saved again.
+
+The local document profile also delegates DXF reads to this provider. Its response identifies
+`ezdxf` in a `delegated_reader` warning. DWG requires a separate reader or a DXF export.
+For a visual check alongside the entity data, the installed library can render a layout locally
+with `ezdxf draw --backend custom_svg --background WHITE -l Model -o drawing.svg drawing.dxf`.
+Font substitutions and unsupported entities can affect the preview. Read the tolerance frame
+data for its stored symbols.
+
 ## Catalog
 
 A table cell reading none means the descriptor sets no value for that field, which is different
@@ -120,6 +138,7 @@ and that output disagree, the output is right and the table needs fixing.
 | `azure-document-intelligence` | pdf, png, jpg, tiff, bmp, docx, xlsx, pptx, html |
 | `chunkr` | pdf, docx, pptx, xlsx, png, jpg, tiff, webp, html |
 | `docling_local` | Configured provider formats in `openreading.adapters.docling_local.formats.INPUT_FORMATS` |
+| `ezdxf` | dxf (ASCII and binary) |
 | `docling` | pdf, docx, pptx, xlsx, html, png, jpg |
 | `google-document-ai` | pdf, tiff, gif, png, jpg, bmp, webp |
 | `google-gemini` | pdf |
@@ -150,6 +169,7 @@ none means the backend declares no variable of that kind.
 | `azure-document-intelligence` | hosted_api | `azure-document-intelligence` | `AZURE_DOCUMENT_INTELLIGENCE_KEY`, `AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT` | none |
 | `chunkr` | hosted_api | `chunkr` | `CHUNKR_API_KEY` | `CHUNKR_BASE_URL` |
 | `docling_local` | oss_library | `docling_local` | `DOCLING_LOCAL_ASSETS` | `DOCLING_LOCAL_TESSERACT`, `DOCLING_LOCAL_TESSDATA` |
+| `ezdxf` | oss_library | `ezdxf` | none | none |
 | `docling` | oss_library | `docling` | `DOCLING_SERVE_URL` | none |
 | `google-document-ai` | hosted_api | `google-document-ai` | `GCP_PROJECT_ID` or `GOOGLE_CLOUD_PROJECT`, `GCP_PROCESSOR_ID` | `GOOGLE_APPLICATION_CREDENTIALS`, `GCP_LOCATION` |
 | `google-gemini` | hosted_api | `google-gemini` | `GEMINI_API_KEY` | `GEMINI_MODEL` |
@@ -188,6 +208,7 @@ machine and has nothing to sign up for.
 | `azure-document-intelligence` | hosted_api | proprietary | https://azure.microsoft.com/products/ai-services/ai-document-intelligence |
 | `chunkr` | hosted_api | proprietary (AGPL-3.0 self-host available) | https://chunkr.ai |
 | `docling_local` | oss_library | MIT | none |
+| `ezdxf` | oss_library | MIT | none |
 | `docling` | oss_library | MIT | none |
 | `google-document-ai` | hosted_api | proprietary | https://cloud.google.com/document-ai |
 | `google-gemini` | hosted_api | proprietary | https://aistudio.google.com/apikey |
@@ -268,6 +289,7 @@ Native batch max items is how many documents the vendor's own bulk endpoint acce
 | `azure-document-intelligence` | 2000 | none | none |
 | `chunkr` | 2000 (soft) | none | none |
 | `docling_local` | explicit profile cap | explicit profile cap | none |
+| `ezdxf` | none | none | none |
 | `docling` | none | none | none |
 | `google-document-ai` | 15 sync / 500 batch | none | none |
 | `google-gemini` | 1000 | none | none |
@@ -321,6 +343,7 @@ that grading enforces, C1 to C11.
 | `azure-document-intelligence` | `N` | `N` | `N` | `N` | `D` | `N` | `N` |
 | `chunkr` | `D` | `N` | `N` | `N` | `N` | `D` | `N` |
 | `docling_local` | `D` | `X` | `N` | `N` | `X` | `N` | `X` |
+| `ezdxf` | `D` | `X` | `N` | `X` | `X` | `X` | `X` |
 | `docling` | `N` | `N` | `N` | `N` | `X` | `N` | `D` |
 | `google-document-ai` | `N` | `D` | `N` | `N` | `N` | `N` | `N` |
 | `google-gemini` | `D` | `N` | `D` | `X` | `X` | `D` | `N` |

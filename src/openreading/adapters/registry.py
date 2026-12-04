@@ -38,6 +38,7 @@ from openreading.adapters.base import BackendAdapter
 from openreading.adapters.chunkr import ChunkrAdapter
 from openreading.adapters.docling import DoclingAdapter
 from openreading.adapters.docling_local import DoclingLocalAdapter
+from openreading.adapters.ezdxf import EzdxfAdapter
 from openreading.adapters.google_document_ai import GoogleDocumentAIAdapter
 from openreading.adapters.google_gemini import GoogleGeminiAdapter
 from openreading.adapters.liteparse import LiteParseAdapter
@@ -60,6 +61,7 @@ from openreading.router.registry import Registry, check_protocol_version_floor
 
 BUILTIN_ADAPTERS: dict[str, Callable[[], BackendAdapter]] = {
     "pymupdf": PyMuPDFAdapter,
+    "ezdxf": EzdxfAdapter,
     "aws-textract": AWSTextractAdapter,
     "azure-document-intelligence": AzureDocumentIntelligenceAdapter,
     "reducto": ReductoAdapter,

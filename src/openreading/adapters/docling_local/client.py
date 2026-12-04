@@ -68,6 +68,8 @@ class LocalDoclingClient:
     def convert(
         self, data: bytes, *, ocr_mode: OcrMode | None = None, filename: str = "source.pdf"
     ) -> dict:
+        if Path(filename).suffix.lower() in {".dxf", ".dwg"}:
+            return self._read_drawing(data, filename)
         from docling.datamodel.base_models import DocumentStream
 
         return self._convert(
@@ -78,7 +80,17 @@ class LocalDoclingClient:
         self, path: Path, *, ocr_mode: OcrMode | None = None, page_completed=None
     ) -> dict:
         """Convert a private local input without duplicating its bytes in Python memory."""
+        if path.suffix.lower() in {".dxf", ".dwg"}:
+            return self._read_drawing(path, path.name)
         return self._convert(path, ocr_mode, page_completed)
+
+    @staticmethod
+    def _read_drawing(source: Path | bytes, filename: str) -> dict:
+        from openreading.adapters.ezdxf.entities import UnsupportedDWGError, project_dxf
+
+        if Path(filename).suffix.lower() == ".dwg":
+            raise UnsupportedDWGError("The local profile requires a DXF export of this DWG.")
+        return project_dxf(source)
 
     def _convert(self, source, ocr_mode: OcrMode | None, page_completed=None) -> dict:
         from docling_core.types.doc.common.content_layer import ContentLayer

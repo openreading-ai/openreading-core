@@ -208,7 +208,8 @@ readers the field paths, optional-value rules, and distinctions between outer re
   - the output is degraded: ``typed_fields_malformed`` (the vendor's structured output was not
     a JSON object, so the response is PARTIAL), ``typed_fields_unverified``,
     ``output_truncated``, ``interaction_incomplete`` (the vendor stopped before finishing),
-    ``partial_conversion`` (the converter or service returned some pages as failed), ``bbox_space_approximate``, ``ambiguous_page_provenance`` (unattributable text omitted),
+    ``delegated_reader`` (the active local profile names the provider used for this source),
+    ``partial_conversion`` (the converter could recover only some of the source evidence), ``bbox_space_approximate``, ``ambiguous_page_provenance`` (unattributable text omitted),
     ``text_provenance_fragmented`` (same-page text spans preserved separately without provider separator spaces),
     ``unreadable_pages`` (no page-addressable text), ``table_text_unavailable``
     (table text absent while structured table extraction is disabled), and
