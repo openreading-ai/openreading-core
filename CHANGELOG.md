@@ -724,6 +724,9 @@ and `tests/test_schema_evolution.py` pins every released file byte for byte.
 
 ### Fixed
 
+- The `fields_required` strategy predicate and its Plain `missing` spelling flag empty arrays and objects.
+  A strategy requiring `line_items` can call its next configured backend when extraction returns `[]`.
+
 - HTTP validation errors omit document password values, including incorrectly supplied numeric values.
 
 - Recursive globs select each file once, including patterns such as `corpus/**` that also match
