@@ -21,6 +21,8 @@ An envelope is the schema-valid JSON object returned by a completed operation.
   A request whose `extraction_schema` holds only `instructions` gets the bank's `generic` schema
   first (`openreading.schema_bank.apply_default`, called by `build_request`), so its envelope
   carries `schema_ref: "bank:generic@v1"`. A request with no `extraction_schema` gets none.
+- `openreading.read_pdf(path, progress=...)` reads native PDF text/tables plus sparse-page OCR.
+  It lives in `openreading.pdf_reading` and returns ordered physical pages, text origins and counts.
 - `extract_pages(source, backend=..., extraction_schema=...)` reads every physical page of a
   local visual original. Each numbered entry contains a regular extraction response or error.
 - `run_batch(sources, backend=None, **options)` returns a `batch-result.v0.2` envelope.
