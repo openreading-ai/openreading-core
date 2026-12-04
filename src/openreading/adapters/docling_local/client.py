@@ -86,7 +86,7 @@ class LocalDoclingClient:
 
     @staticmethod
     def _read_drawing(source: Path | bytes, filename: str) -> dict:
-        from openreading.adapters.ezdxf.entities import UnsupportedDWGError, project_dxf
+        from openreading.adapters.dxf.entities import UnsupportedDWGError, project_dxf
 
         if Path(filename).suffix.lower() == ".dwg":
             raise UnsupportedDWGError("The local profile requires a DXF export of this DWG.")

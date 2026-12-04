@@ -46,7 +46,7 @@ Security = "https://github.com/openreading-ai/openreading-core/security/policy"
 
 [project.optional-dependencies]
 # --- adapter extras, one per backend, then the http, server and all umbrellas ---
-ezdxf = ["ezdxf>=1.4,<2"]                 # MIT, local DXF entity and dimension reader
+dxf = ["ezdxf>=1.4,<2"]                 # MIT, local DXF entity and dimension reader
 pymupdf = ["pymupdf>=1.24.3"]            # AGPL-3.0 — isolated; imported lazily; license-flagged in descriptor
 textract = ["boto3>=1.34"]              # SigV4 signing needs the official SDK (internal/decisions/DECISIONS.md D3)
 azure-document-intelligence = ["httpx>=0.27"]

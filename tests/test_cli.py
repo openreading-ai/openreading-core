@@ -977,7 +977,7 @@ def test_backends_check_all_probes_only_backends_that_declare_a_probe(capsys, mo
     assert sorted(seen) == [
         "anthropic-claude",
         "docling",
-        "ezdxf",
+        "dxf",
         "pymupdf",
         "qwen-vl",
         "tesseract",

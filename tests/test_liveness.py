@@ -283,7 +283,7 @@ def test_backends_with_probes_match_the_documented_set():
     probing = {s: probe_kind(make_adapter(s).descriptor).value for s in BUILTIN_ADAPTERS}
     assert {s: k for s, k in probing.items() if k != "none"} == {
         "docling": "endpoint",
-        "ezdxf": "local",
+        "dxf": "local",
         "qwen-vl": "endpoint",
         "pymupdf": "local",
         "tesseract": "local",

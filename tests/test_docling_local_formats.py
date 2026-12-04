@@ -296,7 +296,7 @@ def test_public_and_retained_dxf_profile_preserve_entity_evidence(tmp_path, monk
     assert "page_count" not in result["document"]
     assert not any("bbox" in block for block in result["document"]["pages"][0]["blocks"])
     warnings = {warning["code"]: warning["message"] for warning in result["warnings"]}
-    assert "ezdxf" in warnings["delegated_reader"]
+    assert warnings["delegated_reader"] == "The docling_local profile read this document with dxf."
     assert "page_attribution_unavailable" in warnings
     assert "ocr_skipped" not in warnings
     from_bytes = run(

@@ -27,7 +27,7 @@ EXPECTED_CRED_KEYS = {
     "open-ocr": {"api_key"},
     "mistral-ocr": {"api_key"},
     "pymupdf": set(),
-    "ezdxf": set(),
+    "dxf": set(),
     "tesseract": set(),
     "docling": set(),
     "docling_local": set(),
@@ -56,7 +56,7 @@ EXPECTED_CONFIG_KEYS = {
     "open-ocr": {"engine"},
     "mistral-ocr": {"model"},
 }
-LOCAL_NO_CONFIG = {"pymupdf", "tesseract", "ezdxf"}
+LOCAL_NO_CONFIG = {"pymupdf", "tesseract", "dxf"}
 
 
 def test_all_descriptors_validate_against_v02_schema():

@@ -192,7 +192,7 @@ class _Projection:
         if not self.items and any(layout["entity_counts"] for layout in self.layouts.values()):
             self.losses["The layouts contain no supported annotation or circle evidence."] += 1
         return {
-            "reader": "ezdxf",
+            "reader": "dxf",
             "unpaginated": True,
             "pages": {},
             "sha256": digest,

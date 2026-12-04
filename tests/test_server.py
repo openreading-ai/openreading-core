@@ -49,7 +49,7 @@ def test_backends_lists_all_with_readiness(client, monkeypatch):
     assert r.status_code == 200
     rows = {b["slug"]: b for b in r.json()}
     assert set(rows) == set(BUILTIN_ADAPTERS)
-    assert rows["ezdxf"]["ready"] is True
+    assert rows["dxf"]["ready"] is True
     assert rows["pymupdf"]["ready"] is True
     assert set(rows["reducto"]) == {
         "slug",

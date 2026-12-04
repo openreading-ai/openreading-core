@@ -81,7 +81,7 @@ def extract(job: dict, *, client=None, progress=None, page_progress=None) -> dic
         from openreading.adapters.docling_local.client import LocalDoclingClient
         from openreading.adapters.docling_local.config import LocalDoclingConfig
         from openreading.adapters.docling_local.projection import project_document
-        from openreading.adapters.ezdxf.entities import DXFReadError, UnsupportedDWGError
+        from openreading.adapters.dxf.entities import DXFReadError, UnsupportedDWGError
         from openreading.types.request import Outputs
 
         configuration = LocalDoclingConfig.from_wire(job["docling"])

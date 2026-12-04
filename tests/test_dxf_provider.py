@@ -28,9 +28,9 @@ def test_entity_handles_survive_file_and_byte_reads(drawing):
     path, text_handle, circle_handle = drawing
     data = path.read_bytes()
     for source in (str(path), data):
-        result = run(source, backend="ezdxf", config={"version": 1})
+        result = run(source, backend="dxf", config={"version": 1})
         schemas.validate_response(result)
-        assert result["backend"]["id"] == "ezdxf"
+        assert result["backend"]["id"] == "dxf"
         assert "Review sample outline" in result["document"]["text"]
         assert "page_count" not in result["document"]
         assert "page_attribution_unavailable" in {w["code"] for w in result["warnings"]}
@@ -48,7 +48,7 @@ def test_blocks_remain_citable_when_raw_is_disabled(drawing):
     path, _, _ = drawing
     result = run(
         str(path),
-        backend="ezdxf",
+        backend="dxf",
         outputs={"include_backend_raw": False, "markdown": False, "text": False},
         config={"version": 1},
     )
@@ -57,14 +57,18 @@ def test_blocks_remain_citable_when_raw_is_disabled(drawing):
     assert any("Review sample outline" in block.get("text", "") for block in blocks)
 
 
-def test_policy_routes_typed_upload_and_batch_directory_to_dxf(drawing):
+def test_policy_routes_typed_upload_and_batch_directory_to_dxf(drawing, tmp_path):
     path, _, _ = drawing
-    config = {"version": 1, "policy": {"backends": ["ezdxf"]}}
+    drawings = tmp_path / "drawings"
+    drawings.mkdir()
+    path = path.rename(drawings / path.name)
+    config = tmp_path / "openreading.yaml"
+    config.write_text("version: 1\npolicy:\n  backends: [dxf]\n")
     data = path.read_bytes()
-    assert route(data, mime_type="image/vnd.dxf", config=config).eligible_ids == ["ezdxf"]
+    assert route(data, mime_type="image/vnd.dxf", config=config).eligible_ids == ["dxf"]
     result = run(data, mime_type="image/vnd.dxf", config=config)
     assert (
-        result["backend"]["id"] == "ezdxf" and "Review sample outline" in result["document"]["text"]
+        result["backend"]["id"] == "dxf" and "Review sample outline" in result["document"]["text"]
     )
     batch = run_batch([str(path.parent)], config=config)
     assert [(item["source"]["format"], item["state"]) for item in batch["items"]] == [
@@ -78,7 +82,7 @@ def test_policy_routes_typed_upload_and_batch_directory_to_dxf(drawing):
 )
 def test_no_success_for_dwg_or_invalid_dxf(data, error_code):
     with pytest.raises(TerminalError) as error:
-        run(data, backend="ezdxf", config={"version": 1})
+        run(data, backend="dxf", config={"version": 1})
     assert error.value.backend_code == error_code
 
 
@@ -91,17 +95,19 @@ def test_no_success_for_dwg_or_invalid_dxf(data, error_code):
 )
 def test_unavailable_features_are_explicit(drawing, selection, feature):
     with pytest.raises(UnsupportedFeatureError) as error:
-        run(str(drawing[0]), backend="ezdxf", config={"version": 1}, **selection)
+        run(str(drawing[0]), backend="dxf", config={"version": 1}, **selection)
     assert error.value.feature == feature
 
 
 def test_optional_dependency_is_discoverable_without_credentials(monkeypatch):
-    adapter = make_adapter("ezdxf")
+    with pytest.raises(KeyError, match="unknown backend"):
+        make_adapter("ezdxf")
+    adapter = make_adapter("dxf")
     health = adapter.health()
     assert health.ready
     live = check_liveness(adapter)
     assert live.status is LivenessStatus.LIVE and live.measured and live.version == health.version
     assert not adapter.descriptor.credentials_spec and not adapter.descriptor.config_spec
     monkeypatch.setitem(sys.modules, "ezdxf", None)
-    assert adapter.health().missing_deps == ["openreading[ezdxf]"]
+    assert adapter.health().missing_deps == ["openreading[dxf]"]
     assert check_liveness(adapter).status is LivenessStatus.NOT_CONFIGURED

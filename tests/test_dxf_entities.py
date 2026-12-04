@@ -5,7 +5,7 @@ import io
 
 import pytest
 
-from openreading.adapters.ezdxf.entities import DXFReadError, UnsupportedDWGError, project_dxf
+from openreading.adapters.dxf.entities import DXFReadError, UnsupportedDWGError, project_dxf
 
 ezdxf = pytest.importorskip("ezdxf")
 
@@ -102,7 +102,7 @@ def test_unverified_dwg_and_invalid_inputs_are_distinct():
 
 
 def test_entity_budget_signals_actual_truncation_including_nested_boundary(monkeypatch):
-    import openreading.adapters.ezdxf.entities as reader
+    import openreading.adapters.dxf.entities as reader
 
     doc = ezdxf.new()
     block = doc.blocks.new("piece")

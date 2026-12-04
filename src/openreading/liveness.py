@@ -139,7 +139,7 @@ inside it). For `unauthorized`, the platform fills an EMPTY detail with
 `readiness.auth_rejected_hint`, the existing key-free sentence — a default, not an override: the
 three built-in probes that can observe a rejected credential (docling and qwen-vl via `probe_http`,
 anthropic-claude in its own adapter) all return `ProbeResult.unauthorized()` with no detail, so
-they all get the hint. The local ezdxf, pymupdf and tesseract probes report library or executable
+they all get the hint. The local dxf, pymupdf and tesseract probes report library or executable
 availability and receive no credential. A third-party probe's own detail wins (and is still
 redacted). No report carries an endpoint URL (a URL can embed `user:token@host`). Reports name the
 env VAR and never the value, which is the posture `openreading.credentials` and the
@@ -162,7 +162,7 @@ Implemented probes:
                                                                  already ends in /v1); served
                                                                  model id -> `version`
     pymupdf           local     import fitz + version            in-process, instant
-    ezdxf             local     import ezdxf + version           in-process, instant
+    dxf               local     import ezdxf + version           in-process, instant
     tesseract         local     the runner's own version()       subprocess, the tesseract binary
     anthropic-claude  vendor    client.models.list()             documented non-billing endpoint
                                 (GET /v1/models)                 on the SDK already depended on

@@ -73,7 +73,7 @@ def project_unpaginated(
         backend=BackendInfo(id=backend_id, type=BackendType.OSS_LIBRARY),
         document=Document(text=payload["document_text"] if outputs.text else None, pages=pages),
         channel_provenance={
-            "text": "derived" if reader == "ezdxf" else "native",
+            "text": "derived" if reader == "dxf" else "native",
             "blocks": "native",
         },
     )

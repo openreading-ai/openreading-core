@@ -35,10 +35,10 @@ from openreading.types.response import BackendRaw, NormalizedResponse
 from openreading.types.runtime import Health, RawResult, RunContext
 
 
-class EzdxfAdapter(BackendAdapter):
+class DXFAdapter(BackendAdapter):
     def __init__(self) -> None:
         self.descriptor = AdapterDescriptor(
-            id="ezdxf",
+            id="dxf",
             type=BackendType.OSS_LIBRARY,
             provisioning=Provisioning(byo_mode=["pip"], auth="none"),
             protocol_version=2,
@@ -66,7 +66,7 @@ class EzdxfAdapter(BackendAdapter):
         try:
             importlib.import_module("ezdxf")
         except ImportError:
-            return Health(ready=False, missing_deps=["openreading[ezdxf]"])
+            return Health(ready=False, missing_deps=["openreading[dxf]"])
         return Health(ready=True, version=version("ezdxf"))
 
     def probe_liveness(self, ctx: RunContext, *, timeout_s: float) -> ProbeResult:
@@ -76,7 +76,7 @@ class EzdxfAdapter(BackendAdapter):
         return ProbeResult.live("The ezdxf library loaded in this process.", version=health.version)
 
     def submit(self, req: OpenReadingRequest, ctx: RunContext) -> Job:
-        from openreading.adapters.ezdxf.entities import (
+        from openreading.adapters.dxf.entities import (
             DXFReadError,
             UnsupportedDWGError,
             project_dxf,
@@ -101,7 +101,7 @@ class EzdxfAdapter(BackendAdapter):
             payload = project_dxf(source)
         except ImportError:
             raise TerminalError(
-                "Install openreading[ezdxf] to read DXF files.", backend_code="missing_dependency"
+                "Install openreading[dxf] to read DXF files.", backend_code="missing_dependency"
             ) from None
         except UnsupportedDWGError:
             raise TerminalError(
@@ -126,7 +126,7 @@ class EzdxfAdapter(BackendAdapter):
     ) -> NormalizedResponse:
         assert job.raw is not None
         outputs = slim_req.outputs or Outputs()
-        response = project_unpaginated(job.raw.payload, outputs, backend_id="ezdxf")
+        response = project_unpaginated(job.raw.payload, outputs, backend_id="dxf")
         if outputs.include_backend_raw:
             response.backend_raw = BackendRaw(
                 encoding=job.raw.encoding, media_type=job.raw.media_type, payload=job.raw.payload

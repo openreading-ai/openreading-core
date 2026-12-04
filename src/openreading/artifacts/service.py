@@ -90,7 +90,7 @@ def _source_tree_hash(package: Path, backend: str = "pymupdf") -> str:
         f"adapters/{backend}",
     ]
     if backend == "docling_local":
-        directories.append("adapters/ezdxf")
+        directories.append("adapters/dxf")
     for name in directories:
         selected.update(p for p in (package / name).rglob("*") if p.suffix in {".py", ".json"})
     selected.update((package / "adapters").glob("*.py"))

@@ -9,7 +9,7 @@ The off setting disables OCR even when the adapter's configured default enables 
 Each input format uses its configured provider pipeline, declared in openreading.adapters.docling_local.formats.
 Raster inputs retain the CPU layout and Tesseract stages without enabling table recognition.
 Model-free inputs preserve provider blocks and reported table cells in a synthetic container.
-The profile delegates native DXF drawings to ezdxf and identifies that reader in the response.
+The profile delegates native DXF drawings to the DXF Reader and identifies that reader in the response.
 Their page_attribution_unavailable warning prevents that container from claiming physical pagination.
 Setup is documented by openreading help docling-local. The docling_local extra installs
 selected docling-slim dependencies, not model weights or the system Tesseract executable.
@@ -148,7 +148,7 @@ class DoclingLocalAdapter(BackendAdapter):
             )
 
     def submit(self, req: OpenReadingRequest, ctx: RunContext):
-        from openreading.adapters.ezdxf.entities import DXFReadError, UnsupportedDWGError
+        from openreading.adapters.dxf.entities import DXFReadError, UnsupportedDWGError
 
         self.assert_supports(req)
         missing_ocr_setup = False
@@ -236,6 +236,6 @@ class DoclingLocalAdapter(BackendAdapter):
 
     def report_cost(self, job):
         assert job.raw is not None
-        if job.raw.payload.get("reader") == "ezdxf":
+        if job.raw.payload.get("reader") == "dxf":
             return infra_only("doc", 1)
         return infra_only("page", len(job.raw.payload["pages"]))
