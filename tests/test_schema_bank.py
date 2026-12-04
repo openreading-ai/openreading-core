@@ -6,6 +6,7 @@ from __future__ import annotations
 import builtins
 import json
 import re
+from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
@@ -124,6 +125,19 @@ def test_each_entry_accepts_its_expected_record(name, record):
 def test_each_example_document_ships_with_its_record(pdf):
     assert (EXAMPLES / f"{pdf}.pdf").read_bytes().startswith(b"%PDF")
     assert (EXAMPLES / f"{pdf}.expected.json").is_file()
+
+
+def test_rfq_deadline_matches_the_instant_printed_in_the_letter():
+    from pypdf import PdfReader
+
+    letter = EXAMPLES / "rfq_ardent_letter_quote.pdf"
+    text = " ".join(PdfReader(letter).pages[0].extract_text().split())
+    assert "Quotations are due by June 11, 2025 at noon (UTC-06:00)." in text
+
+    record = json.loads(letter.with_suffix(".expected.json").read_text())
+    assert datetime.fromisoformat(record["response_due"]) == datetime.fromisoformat(
+        "2025-06-11T12:00:00-06:00"
+    )
 
 
 def test_the_examples_readme_names_every_proof_document():
