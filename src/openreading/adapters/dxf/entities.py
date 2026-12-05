@@ -12,9 +12,10 @@ import hashlib
 import math
 import re
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 
@@ -42,13 +43,19 @@ _GDT = {
     "l": "least material condition",
     "m": "maximum material condition",
     "n": "diameter",
+    "o": "square",
     "p": "circled P",
     "r": "concentricity",
     "s": "regardless of feature size",
     "t": "total runout",
     "u": "straightness",
+    "v": "counterbore",
+    "w": "countersink",
+    "x": "depth",
+    "y": "conical taper",
 }
-_GDT_RUN = re.compile(r"\{\\[fF](?i:gdt)(?:\.(?i:shx|ttf))?(?:\|[^;{}]*)?;([^{}]+)\}")
+_GDT_FONTS = {"gdt", "gdt.shx", "gdt.ttf"}
+_UNKNOWN_GLYPH = "A CAD annotation contains an unrecognized GDT glyph."
 _TEXT = {"TEXT", "MTEXT", "ATTRIB", "ATTDEF"}
 _MAX_VISITS = 250_000
 _MAX_DEPTH = 32
@@ -58,31 +65,77 @@ class _TraversalLimit(Exception):
     """Stop nested block walks when the next placed entity exceeds the shared budget."""
 
 
-def _content(entity) -> tuple[str, str]:
+@dataclass
+class _Caption:
+    text: str
+    glyphs: tuple[str, ...] = ()
+    unknown: bool = False
+
+
+def _gdt_word(word: str) -> _Caption:
+    characters = "".join(word.split())
+    glyphs = tuple(_GDT.get(char, f"[unknown GDT glyph {char!r}]") for char in characters)
+    return _Caption(" ".join(glyphs), glyphs, any(char not in _GDT for char in characters))
+
+
+def _mtext(raw: str, font: str = "") -> _Caption:
+    from ezdxf.tools.text import MTextContext, MTextParser, TokenType, plain_mtext
+
+    if font not in _GDT_FONTS and r"\fgdt" not in raw.casefold():
+        return _Caption(str(plain_mtext(raw)))
+    # Formatting can nest, restore the previous font or change in the middle of a word.
+    ctx = MTextContext()
+    if font in _GDT_FONTS:
+        from ezdxf.fonts.font_face import FontFace
+
+        ctx.font_face = FontFace(family=font)
+    parts: list[str] = []
+    glyphs: list[str] = []
+    unknown = False
+    for token in MTextParser(raw, ctx):
+        if token.type in {TokenType.WORD, TokenType.STACK}:
+            if token.type == TokenType.STACK:
+                upper, lower, divider = cast(tuple[str, str, str], token.data)
+                word = upper + divider + lower
+            else:
+                word = cast(str, token.data)
+            if token.ctx.font_face.family.casefold() in _GDT_FONTS:
+                decoded = _gdt_word(word)
+                parts.append(f" {decoded.text} ")
+                glyphs.extend(decoded.glyphs)
+                unknown |= decoded.unknown
+            else:
+                parts.append(word)
+        elif token.type in {TokenType.SPACE, TokenType.NBSP, TokenType.TABULATOR}:
+            parts.append(" ")
+        elif token.type in {TokenType.NEW_PARAGRAPH, TokenType.NEW_COLUMN}:
+            parts.append("\n")
+    if not glyphs:
+        return _Caption(str(plain_mtext(raw)))
+    return _Caption(re.sub(r" +", " ", "".join(parts)).strip(), tuple(glyphs), unknown)
+
+
+def _content(entity) -> tuple[str, _Caption]:
     if entity.dxftype() in {"ATTRIB", "ATTDEF"} and entity.has_embedded_mtext_entity:
         entity = entity.virtual_mtext_entity()
+    font = ""
+    style = entity.dxf.get("style", "Standard")
+    if entity.doc is not None and style in entity.doc.styles:
+        font = entity.doc.styles.get(style).dxf.get("font", "").casefold()
     if entity.dxftype() == "MTEXT":
-        return entity.text, entity.plain_text(fast=False)
-    return entity.dxf.text, entity.plain_text()
+        return entity.text, _mtext(entity.text, font)
+    text = entity.plain_text()
+    return entity.dxf.text, _gdt_word(text) if font in _GDT_FONTS else _Caption(text)
 
 
 def _frame(raw: str) -> tuple[list[list[str]], bool]:
+    rows = []
     unknown = False
-
-    def replace(match: re.Match) -> str:
-        nonlocal unknown
-        chars = match.group(1)
-        if not all(char in _GDT for char in chars):
-            unknown = True
-            return match.group(0)
-        return " " + " ".join(_GDT[char] for char in chars) + " "
-
-    decoded = _GDT_RUN.sub(replace, raw)
-    rows = [
-        [" ".join(cell.split()) for cell in re.split("%%v", row, flags=re.I)]
-        for row in re.split(r"\^J|\\P|\r?\n", decoded)
-        if row
-    ]
+    for row in re.split(r"\^J|\\P|\r?\n", raw):
+        if row:
+            cells = [_mtext(cell) for cell in re.split("%%v", row, flags=re.I)]
+            rows.append([" ".join(cell.text.split()) for cell in cells])
+            unknown |= any(cell.unknown for cell in cells)
     return rows, unknown
 
 
@@ -105,6 +158,43 @@ def _circle(entity, matrix, cad) -> str:
     return f"Circle entity at {tuple(center)}, {shape} ({cad['units']}, {cad['layout']} WCS)"
 
 
+def _printed_dimension(template: _Caption, parts: list[_Caption | None]) -> str | None:
+    """Expand graphical symbols only when the printed fragments agree with the override."""
+    glyphs = iter(template.glyphs)
+    printed = []
+    for part in parts:
+        if part is None:
+            symbol = next(glyphs, None)
+            if symbol is None:
+                return None
+            printed.append(symbol)
+        else:
+            if any(next(glyphs, None) != symbol for symbol in part.glyphs):
+                return None
+            printed.append(part.text.strip())
+    if next(glyphs, None) is not None:
+        return None
+    text = " ".join(printed)
+    # A display block supplies the actual formatted measurement for <>. Never derive it
+    # from the drawing geometry. All surrounding literal text must agree, including symbols.
+    prefix, placeholder, suffix = "".join(template.text.split()).partition("<>")
+    compact = "".join(text.split())
+    if placeholder:
+        if (
+            "[]" not in template.text
+            and "<>" not in suffix
+            and "<>" not in compact
+            and "[]" not in compact
+            and compact.startswith(prefix)
+            and compact.endswith(suffix)
+            and len(compact) > len(prefix) + len(suffix)
+        ):
+            return text
+    elif compact == prefix:
+        return text
+    return None
+
+
 def _dimension(entity, matrix, cad) -> tuple[str, str]:
     override = entity.dxf.get("text", "")
     cad.update(override=override, dimension_block=entity.dxf.get("geometry"), fragments=[])
@@ -119,11 +209,31 @@ def _dimension(entity, matrix, cad) -> tuple[str, str]:
     if entity.dxf.hasattr("text_midpoint"):
         cad["text_midpoint"] = list(matrix.transform(entity.ocs().to_wcs(entity.dxf.text_midpoint)))
     block = entity.get_geometry_block()
+    template = _mtext(override)
+    parts: list[_Caption | None] = []
+    loss = _UNKNOWN_GLYPH if template.unknown else ""
     if block is not None:
         for child in block:
+            if child.dxftype() == "INSERT":
+                from ezdxf.render.arrows import ARROWS
+
+                name = ARROWS.arrow_name(child.dxf.name)
+                if (
+                    not ARROWS.is_acad_arrow(name)
+                    and not ARROWS.is_ezdxf_arrow(name)
+                    and name.casefold()
+                    not in {arrow.casefold() for arrow in entity.override().get_arrow_names()}
+                ):
+                    cad.setdefault("caption_inserts", []).append(
+                        {"handle": child.dxf.handle, "block": child.dxf.name}
+                    )
+                    parts.append(None)
             if child.dxftype() in {"TEXT", "MTEXT"}:
-                raw, text = _content(child)
-                if text.strip():
+                raw, caption = _content(child)
+                if caption.unknown:
+                    loss = _UNKNOWN_GLYPH
+                if caption.text.strip():
+                    parts.append(caption)
                     # The display block's own coordinates remain valid on oblique dimension planes.
                     local = child.dxf.insert
                     if child.dxftype() == "TEXT":
@@ -132,24 +242,33 @@ def _dimension(entity, matrix, cad) -> tuple[str, str]:
                         {
                             "handle": child.dxf.handle,
                             "raw": raw,
-                            "text": text,
+                            "text": caption.text,
                             "position_in_block": list(local),
                         }
                     )
     fragments = cad["fragments"]
     if fragments:
         cad["label_source"] = "dimension_block"
+        if template.glyphs or cad.get("caption_inserts"):
+            text = _printed_dimension(template, parts)
+            if text is None:
+                cad["label_source"] = "unavailable"
+                return (
+                    "Dimension label unavailable",
+                    "A dimension symbol and its display caption disagree.",
+                )
+            if cad.get("caption_inserts"):
+                cad["label_source"] = "dimension_block_and_override"
+            return text, loss
         text = " ".join(fragment["text"].strip() for fragment in fragments)
         if "<>" not in text and "[]" not in text:
-            return text, ""
+            return text, loss
     elif override == " ":
         cad["label_source"] = "suppressed"
         return "Dimension label suppressed", ""
     elif override.strip() and "<>" not in override and "[]" not in override:
-        from ezdxf.tools.text import plain_mtext
-
         cad["label_source"] = "literal_override"
-        return str(plain_mtext(override)), ""
+        return template.text, loss
     cad["label_source"] = "unavailable"
     return "Dimension label unavailable", "A dimension has no resolved display caption."
 
@@ -203,7 +322,10 @@ class _Projection:
             "items": self.items,
             "partial": bool(self.losses),
             "warnings": [
-                {"code": "partial_conversion", "message": f"{message} Occurrences: {count}."}
+                {
+                    "code": "partial_conversion",
+                    "message": f"{message} Occurrences: {count}.",
+                }
                 for message, count in self.losses.items()
             ],
         }
@@ -241,12 +363,16 @@ class _Projection:
             "coordinate_system": "layout WCS",
             "units": self.units if layout.casefold() == "model" else "paperspace drawing units",
         }
+        loss = ""
         if kind in _TEXT:
             if kind in {"ATTRIB", "ATTDEF"}:
                 if entity.is_invisible or (kind == "ATTDEF" and not entity.is_const):
                     return
                 cad["tag"] = entity.dxf.tag
-            raw, text = _content(entity)
+            raw, caption = _content(entity)
+            text = caption.text
+            if caption.unknown:
+                loss = _UNKNOWN_GLYPH
             if not text.strip():
                 return
             location = entity.dxf.insert
@@ -257,15 +383,13 @@ class _Projection:
             text = _circle(entity, matrix, cad)
         elif kind in {"DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION"}:
             text, loss = _dimension(entity, matrix, cad)
-            if loss:
-                self.losses[loss] += 1
         elif kind == "TOLERANCE":
             raw = entity.dxf.content
             rows, unknown = _frame(raw)
             cad.update(raw=raw, rows=rows, position=list(matrix.transform(entity.dxf.insert)))
             text = "\n".join(" | ".join(row).rstrip(" |") for row in rows)
             if unknown:
-                self.losses["A tolerance frame contains an unrecognized GDT glyph."] += 1
+                loss = _UNKNOWN_GLYPH
         else:
             if kind in {
                 "ACAD_TABLE",
@@ -278,6 +402,9 @@ class _Projection:
             }:
                 self.losses[f"{kind} content is outside the native reader's evidence scope."] += 1
             return
+        if loss:
+            cad["warning"] = loss
+            self.losses[loss] += 1
         ref = "/".join(("dxf", quote(layout, safe=""), *path, handle))
         self.items.append({"self_ref": ref, "label": kind.lower(), "text": text, "cad": cad})
 
@@ -300,7 +427,15 @@ class _Projection:
             next_path = (*path, f"{handle}[{i}]" if array else handle)
             # Attached ATTRIB positions already include their immediate INSERT transform.
             for attrib, source in zip(placed.attribs, entity.attribs, strict=True):
-                self.visit(attrib, layout, matrix, next_path, ancestors, layer, source.dxf.handle)
+                self.visit(
+                    attrib,
+                    layout,
+                    matrix,
+                    next_path,
+                    ancestors,
+                    layer,
+                    source.dxf.handle,
+                )
             world = placed.matrix44() @ matrix
             for child in block:
                 if child.dxftype() == "ATTDEF" and placed.has_attrib(child.dxf.tag):

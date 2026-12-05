@@ -64,6 +64,9 @@
 
 ## Unreleased domain extraction
 
+- The local `dxf` reader preserves font-coded symbols in machining notes and dimension captions.
+  Unresolved symbols are reported as partial conversion.
+
 - Strategy config v0.6 adds optional `pdf_dpi` (72–600), `pdf_orientation` (`preserve`
   or `auto`) and `reasoning_effort` to chat-completions provider profiles. Parsing and extraction
   default to a 150 DPI source-oriented image and the endpoint's reasoning setting. Auto

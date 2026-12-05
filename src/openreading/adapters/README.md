@@ -90,7 +90,8 @@ Install `openreading[dxf]` and run `openreading parse drawing.dxf --backend dxf`
 For a DXF-only YAML policy, set `policy.backends` to `[dxf]`. The reader uses the local
 `ezdxf` Python library.
 Each evidence block identifies its layout and source entities. A dimension carries its plotted
-caption, including text overrides. Circle coordinates describe geometry in the drawing.
+caption, including text overrides and supported font-coded symbols. Unresolved symbols produce
+a partial conversion warning. Circle coordinates describe geometry in the drawing.
 The optional backend raw payload includes structured entity attributes and the source digest.
 To compare revisions, first compare the file digests, then compare the dimension captions as a
 multiset within the same layout. That comparison finds added or removed captions. Check

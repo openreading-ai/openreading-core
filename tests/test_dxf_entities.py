@@ -5,7 +5,11 @@ import io
 
 import pytest
 
-from openreading.adapters.dxf.entities import DXFReadError, UnsupportedDWGError, project_dxf
+from openreading.adapters.dxf.entities import (
+    DXFReadError,
+    UnsupportedDWGError,
+    project_dxf,
+)
 
 ezdxf = pytest.importorskip("ezdxf")
 
@@ -156,6 +160,75 @@ def test_suppressed_and_literal_dimension_overrides_without_plotted_text():
         dimension = doc.modelspace().add_linear_dim(base=(0, 1), p1=(0, 0), p2=(77, 0))
         dimension.dimension.dxf.text = label
     result = project_dxf(drawing_bytes(doc))
-    assert [i["cad"]["label_source"] for i in result["items"]] == ["suppressed", "literal_override"]
+    assert [i["cad"]["label_source"] for i in result["items"]] == [
+        "suppressed",
+        "literal_override",
+    ]
     assert "SEE NOTE" in result["document_text"] and "77" not in result["document_text"]
+    assert not result["partial"]
+
+
+def test_gdt_runs_in_text_keep_their_font_scope_and_report_unknown_symbols():
+    doc = ezdxf.new()
+    model = doc.modelspace()
+    model.add_mtext(r"2X %%C.250 THRU {\Fgdt;v} %%C.500 {\fgdt.shx|b0;x} .125")
+    model.add_mtext(r"x {\Fgdt;{\H2x;w}y} x")
+    style = doc.styles.new("SYMBOLS", dxfattribs={"font": "gdt.shx"})
+    model.add_text("v", dxfattribs={"style": style.dxf.name})
+    model.add_mtext(r"{\Fgdt;z}")
+    result = project_dxf(drawing_bytes(doc))
+    assert [item["text"] for item in result["items"]] == [
+        "2X Ø.250 THRU counterbore Ø.500 depth .125",
+        "x countersink conical taper x",
+        "counterbore",
+        "[unknown GDT glyph 'z']",
+    ]
+    assert result["partial"] and len(result["warnings"]) == 1
+    assert "unrecognized" in result["items"][-1]["cad"]["warning"]
+
+
+def test_dimension_uses_the_plotted_value_and_font_override_for_graphical_symbols():
+    doc = ezdxf.new()
+    model = doc.modelspace()
+    doc.blocks.new("SHAPE").add_line((0, 0), (0, 1))
+    for i, template in enumerate(
+        [
+            r"<>X %%c.35 THRU\P{\Fgdt;v}%%c.8 {\Fgdt;x} .09",
+            r"<>X %%c.35 THRU\P{\Fgdt;v}%%c.8 {\Fgdt;x} .30",
+            "<>",
+        ]
+    ):
+        dim = model.add_linear_dim(base=(1, 4), p1=(0, 0), p2=(8, 0), text=template).dimension
+        block = doc.blocks.new(f"CALLOUT_{i}")
+        dim.dxf.geometry = block.name
+        block.add_text("3X")
+        block.add_mtext("%%c .35 THRU")
+        block.add_blockref("SHAPE", (5, 0))
+        block.add_mtext("%%c .8")
+        block.add_blockref("SHAPE", (7, 0))
+        block.add_text(".09")
+    result = project_dxf(drawing_bytes(doc))
+    one, other, no_template = items_of(result, "DIMENSION")
+    assert one["text"] == "3X Ø .35 THRU counterbore Ø .8 depth .09"
+    assert one["cad"]["label_source"] == "dimension_block_and_override"
+    assert [ref["block"] for ref in one["cad"]["caption_inserts"]] == ["SHAPE", "SHAPE"]
+    assert other["cad"]["label_source"] == "unavailable"
+    assert "disagree" in other["cad"]["warning"] and result["partial"]
+    assert no_template["cad"]["label_source"] == "unavailable"
+
+
+def test_dimension_reads_gdt_from_a_literal_override_or_plotted_fragment():
+    doc = ezdxf.new()
+    for index, label in enumerate((r"%%c.6 {\Fgdt;x} .14", "<>", r"{\Fgdt;w} <>")):
+        dim = doc.modelspace().add_linear_dim(base=(1, 4), p1=(0, 0), p2=(5, 0), text=label)
+        if index:
+            block = doc.blocks.new(f"FRAGMENT_{index}")
+            dim.dimension.dxf.geometry = block.name
+            block.add_mtext(r"{\Fgdt;w} %%c.75")
+    result = project_dxf(drawing_bytes(doc))
+    assert [i["text"] for i in items_of(result, "DIMENSION")] == [
+        "Ø.6 depth .14",
+        "countersink Ø.75",
+        "countersink Ø.75",
+    ]
     assert not result["partial"]
