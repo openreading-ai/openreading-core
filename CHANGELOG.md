@@ -70,8 +70,9 @@
   fits 32 megapixels. A warning identifies each reduction.
 - The built-in `qwen-vl` reader accepts up to eight selected page images together for
   document-level extraction by default. Set `QWEN_VL_MAX_IMAGES_PER_REQUEST` for your endpoint.
-  An oversized selection fails before rendering. With a legacy single-image client, overlapping
-  fields produce a partial result that keeps the unambiguous fields.
+  An oversized selection fails before rendering. Legacy single-image clients keep a value when
+  other pages return null. Multiple non-null replies for one field produce a partial result that
+  keeps the unambiguous fields.
 - Both chat adapters label extraction images with their original page numbers and reject replies
   with duplicate JSON keys. Requested field citations carry a warning when the chat response
   supplies no verified location for a non-null value.

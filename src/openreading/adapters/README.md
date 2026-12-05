@@ -187,7 +187,7 @@ none means the backend declares no variable of that kind.
 | `<profile>` (`openai-compatible`) | hosted_api with `key_env`, else self_hosted_model | `http`, plus `pymupdf` for PDF input | the profile's `key_env`, if set | none |
 | `pulse` | hosted_api | `pulse` | `PULSE_API_KEY` | none |
 | `pymupdf` | oss_library | `pymupdf` | none | none |
-| `qwen-vl` | self_hosted_model | `qwen-vl` | `QWEN_VL_ENDPOINT` | `QWEN_VL_API_KEY`, `QWEN_VL_MODEL` |
+| `qwen-vl` | self_hosted_model | `qwen-vl` | `QWEN_VL_ENDPOINT` | `QWEN_VL_API_KEY`, `QWEN_VL_MODEL`, `QWEN_VL_MAX_IMAGES_PER_REQUEST` |
 | `reducto` | hosted_api | `reducto` | `REDUCTO_API_KEY` | `REDUCTO_WEBHOOK_SECRET` |
 | `tesseract` | oss_library | `tesseract` | none (needs the system `tesseract` binary) | none |
 
@@ -307,7 +307,7 @@ Native batch max items is how many documents the vendor's own bulk endpoint acce
 | `<profile>` (`openai-compatible`) | none | none | none |
 | `pulse` | none | none | none |
 | `pymupdf` | unbounded | none | none |
-| `qwen-vl` | none | none | none |
+| `qwen-vl` | schema extraction only, 8 images by default (configurable) | none | none |
 | `reducto` | unbounded (async) | none | none |
 | `tesseract` | none | 4 | none |
 

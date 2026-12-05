@@ -241,6 +241,31 @@ def test_old_single_image_client_reports_overlapping_fields_across_pages():
     assert [page["page"] for page in resp.backend_raw.payload["pages"]] == [1, 2, 3]
 
 
+def test_single_image_client_preserves_a_value_found_on_only_one_page():
+    replies = iter(
+        [
+            '{"count":0,"approved":null,"missing":null}',
+            '{"count":null,"approved":false,"missing":null}',
+        ]
+    )
+
+    class PageClient:
+        def chat(self, image_data_url, prompt, model):
+            return next(replies), "stop"
+
+    req = _req(
+        document={"bytes_base64": _pdf(2), "mime_type": "application/pdf"},
+        extraction_schema={"json_schema": {"type": "object"}},
+    )
+    resp = _run(QwenVLAdapter(client=PageClient()), req)
+    assert resp.status.state.value == "succeeded"
+    assert {key: field.value for key, field in resp.typed_fields.items()} == {
+        "count": 0,
+        "approved": False,
+        "missing": None,
+    }
+
+
 def test_out_of_range_extraction_sends_no_pages():
     client = _ContentClient()
     req = _req(pages={"ranges": [{"start": 2}]}, extraction_schema={"instructions": "Read IDs."})

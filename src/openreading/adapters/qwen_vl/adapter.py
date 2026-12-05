@@ -11,11 +11,20 @@ extraction_schema drives a JSON-extraction prompt → typed_fields. Qwen3-VL wei
 
 Schema extraction sends the selected page images together, labeled with their physical page numbers.
 One document-level reply can preserve table rows across pages. The built-in adapter accepts up to
-eight images per extraction by default. Set QWEN_VL_MAX_IMAGES_PER_REQUEST to match the endpoint.
+eight images per extraction by default.
 Larger selections fail before rendering. Use pages.ranges or pages.max_pages to select a subset.
 The model returns values without field locations. Requested citations receive a warning for each
-non-null field. Older single-image clients return partial results when page replies repeat a field.
-Only fields occurring in one reply survive that ambiguity.
+non-null field. With older single-image clients, a field retains the value supplied by one page
+when other pages return null. Two non-null replies for one field produce a partial result.
+
+Environment variables
+---------------------
+`QWEN_VL_ENDPOINT` is the required OpenAI-compatible base URL, for example
+`http://localhost:8000/v1`. An unset address leaves the built-in HTTP client unconfigured.
+`QWEN_VL_MODEL` selects the served model and defaults to `Qwen/Qwen3-VL-8B-Instruct`.
+`QWEN_VL_API_KEY` supplies an optional bearer token when your endpoint requires authentication.
+`QWEN_VL_MAX_IMAGES_PER_REQUEST` sets the image limit for document-level schema extraction.
+It accepts a positive integer and defaults to eight.
 """
 
 from __future__ import annotations
@@ -752,8 +761,11 @@ class QwenVLAdapter(BackendAdapter):
                 )
             # Older jobs and single-image clients can return one object per page. Overlapping
             # keys cannot establish whether the pages continue a row, repeat it, or disagree.
-            repeated.update(values.keys() & fields.keys())
-            values.update(fields)
+            for key, value in fields.items():
+                if values.get(key) is None:
+                    values[key] = value
+                elif value is not None:
+                    repeated.add(key)
         error = None
         if repeated:
             error = ResponseError(
