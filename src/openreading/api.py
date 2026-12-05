@@ -21,10 +21,6 @@ An envelope is the schema-valid JSON object returned by a completed operation.
   A request whose `extraction_schema` holds only `instructions` gets the bank's `generic` schema
   first (`openreading.schema_bank.apply_default`, called by `build_request`), so its envelope
   carries `schema_ref: "bank:generic@v1"`. A request with no `extraction_schema` gets none.
-- `openreading.read_pdf(path, progress=...)` reads native PDF text/tables plus sparse-page OCR.
-  It lives in `openreading.pdf_reading` and returns ordered physical pages, text origins and counts.
-- `extract_pages(source, backend=..., extraction_schema=...)` reads every physical page of a
-  local visual original. Each numbered entry contains a regular extraction response or error.
 - `run_batch(sources, backend=None, **options)` returns a `batch-result.v0.2` envelope.
 - `route(source, **options)` returns a `RoutePlan` without executing a backend.
 - `resume_run(run_id, keychain=False)` returns a response and is exported as
@@ -157,7 +153,6 @@ from openreading.credentials import (
     secret_values,
 )
 from openreading.derive.mime import resolve_mime_type
-from openreading.derive.pages import SINGLE_IMAGE_MIME, pdf_page_count
 from openreading.ledger.header import (
     JOURNAL_VERSION,
     HeaderMismatch,
@@ -189,9 +184,8 @@ from openreading.types.errors import (
     SourceNotFoundError,
     TerminalError,
     UnknownStrategyError,
-    UnsupportedFeatureError,
 )
-from openreading.types.request import OpenReadingRequest, PageRange, Pages
+from openreading.types.request import OpenReadingRequest
 
 # Reserved `backend.id` prefix for a strategy reference (spec §1.3 / loader.STRATEGY_PREFIX).
 # Inlined here so a plain named-backend run never imports the strategy package (guardrail T10).
@@ -1040,85 +1034,6 @@ def run(
         deadline_ms=deadline_ms,
         on_run_armed=on_run_armed,
     )
-
-
-@_scoped_profiles
-def extract_pages(
-    source: str | os.PathLike[str] | bytes,
-    *,
-    backend: str,
-    extraction_schema: dict[str, Any],
-    config: str | os.PathLike[str] | dict | LoadedFile | None = None,
-    deadline_ms: int | None = None,
-) -> dict[str, Any]:
-    """Apply your schema independently to each physical page of one local visual original.
-
-    Pass a path or bytes and the name of a backend that supports page selection and extraction.
-    The result contains `page_count` and an ordered `pages` list. Each entry carries its original
-    one-based `page_number` and either a normal `response` envelope or an `error` with a code
-    and message. Inspect each response's status and schema check as you would for `run`.
-
-    Core reads the original once and keeps the original page numbers when dispatching each call.
-    A failed page has its own error entry and later pages can still succeed. An explicit
-    deadline covers the whole original. Unstarted pages carry timeout errors when it expires.
-    Unsupported inputs and missing credentials raise before extraction begins.
-    """
-    if not backend or backend.startswith(_STRATEGY_PREFIX):
-        raise ValueError("Pagewise extraction requires a named backend.")
-    if isinstance(source, str) and source.startswith(("http://", "https://")):
-        raise ValueError("Pagewise extraction requires a local original.")
-    clock = RealClock()
-    end = None if deadline_ms is None else clock.now_ms() + deadline_ms
-    loaded = _load_config_file(config)
-    req = build_request(
-        os.fspath(source) if isinstance(source, os.PathLike) else source,
-        backend,
-        operation="extract",
-        extraction_schema=extraction_schema,
-        outputs={
-            "text": False,
-            "markdown": False,
-            "blocks": False,
-            "tables": "none",
-            "typed_fields": True,
-            "include_backend_raw": False,
-        },
-    )
-    req, cfg = apply_config(req, loaded.policy if loaded else None, RouterConfig())
-    adapter, req, _ = prepare_named_backend(req, backend, config=cfg, deadline_ms=deadline_ms)
-    adapter.assert_supports(req)
-    if not adapter.descriptor.capabilities.page_range_selection:
-        raise UnsupportedFeatureError(
-            f"{backend} does not support page selection.", feature="page_range_selection"
-        )
-    data = base64.b64decode(req.document.bytes_base64 or "")
-    if req.document.mime_type == "application/pdf" or data.startswith(b"%PDF-"):
-        count = pdf_page_count(data)
-    else:
-        count = 1 if data and req.document.mime_type in SINGLE_IMAGE_MIME else None
-    if not count:
-        raise TerminalError(
-            "Core could not establish a physical page inventory for this original.",
-            backend_code="unsupported_input",
-        )
-    entries: list[dict[str, Any]] = []
-    for number in range(1, count + 1):
-        entry: dict[str, Any] = {"page_number": number}
-        remaining = None if end is None else max(0, int(end - clock.now_ms()))
-        if remaining == 0:
-            entry["error"] = {"code": "timeout", "message": "The document deadline expired."}
-        else:
-            selection = Pages(ranges=[PageRange(start=number, end=number)])
-            page_req = req.model_copy(update={"pages": selection})
-            try:
-                entry["response"] = run_request(page_req, config=cfg, deadline_ms=remaining)
-            except AdapterError as exc:
-                entry["error"] = {
-                    "code": exc.backend_code or type(exc).__name__,
-                    "message": str(exc),
-                }
-        entries.append(entry)
-    return {"page_count": count, "pages": entries}
 
 
 def _request_from_header(header: RunHeader, blobs: LocalFsBlobStore) -> OpenReadingRequest:

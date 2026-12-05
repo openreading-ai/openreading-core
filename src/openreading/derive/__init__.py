@@ -182,7 +182,7 @@ Function contracts (each: what it guarantees / the defect class it retires)
   the C13 report, pure and deterministic. ``strip_annotations(schema)`` returns a copy without
   any ``x-read-*`` keyword, and ``unknown_criticality(schema)`` lists labels outside the four
   codes. Retires the per-adapter ``_matches_schema`` copy and the two per-adapter type lookups.
-- ``pdf_page_count(data) -> int | None`` — exact page count from PDF bytes or a local path via an in-tree PDF
+- ``pdf_page_count(data) -> int | None`` — exact page count from PDF bytes via an in-tree PDF
   library, ``None`` when unavailable/unparseable (replaces cited-pages page_count heuristics).
 
 Enforcement (``openreading.testing.conformance``)

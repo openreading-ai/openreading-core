@@ -120,19 +120,6 @@ Only an optional-but-unavailable channel is a returned envelope + `warnings[]` e
     # A bank name loads a schema that ships with core (`openreading schema list`):
     schema = openreading.load_schema("bank_statement")   # UnknownSchemaError on an unknown name
 
-Read local PDF text and tables in parallel, retrying sparse pages with OCR.
-
-    local = openreading.read_pdf("invoice.pdf", progress=lambda event: print(event))
-    print(local["page_text_origins"])
-
-Apply the same field schema independently to every page of a local original.
-The named provider reads each page and the result keeps its physical page number.
-
-    results = openreading.extract_pages("invoice.pdf", backend="local-vision",
-                                        extraction_schema={"json_schema": schema})
-    for page in results["pages"]:
-        print(page["page_number"], page.get("response", {}).get("typed_fields"), page.get("error"))
-
 Batch a folder -> one JSON. Batch is decided by input FORM: a directory / glob / >=2 args is a
 batch, a single file is single-doc. A file the backend cannot take is a `failed` item carrying that
 backend's own reason, never a crash; a per-item failure never aborts the batch:
@@ -586,8 +573,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from openreading.api import resume_run as resume
 if TYPE_CHECKING:
-    from openreading.api import extract_pages, route, run, run_batch
-    from openreading.pdf_reading import read_pdf
+    from openreading.api import route, run, run_batch
 if TYPE_CHECKING:
     from openreading.comparison import compare
 
@@ -613,8 +599,6 @@ SCHEMA_VERSION = "0.1"
 
 __all__ = [
     "compare",
-    "extract_pages",
-    "read_pdf",
     "load_schema",
     "resume",
     "route",
@@ -636,8 +620,6 @@ __all__ = [
 _EXPORTS = {
     "resume": ("openreading.api", "resume_run"),
     "route": ("openreading.api", "route"),
-    "extract_pages": ("openreading.api", "extract_pages"),
-    "read_pdf": ("openreading.pdf_reading", "read_pdf"),
     "run": ("openreading.api", "run"),
     "run_batch": ("openreading.api", "run_batch"),
     "compare": ("openreading.comparison", "compare"),
