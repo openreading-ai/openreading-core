@@ -18,23 +18,20 @@ Both operations are INLINE: `submit()` makes the calls and returns a finished jo
 - extract: one call carries every selected page image, the caller's instructions, and
   `response_format: {type: json_schema, json_schema: {name, schema}}` when the request has a JSON
   Schema. A request with instructions only sends `{type: json_object}`. The reply's JSON object
-  becomes `typed_fields`, with schema mismatches reported separately in `schema_check`. With citations
-  enabled, Core looks for a unique printed PDF label and value together. A matching native
-  span supplies its text, source page and measured box. Other values have no verified citation.
+  becomes `typed_fields`, with schema mismatches reported separately in `schema_check`.
 
 The parse request carries `model` and `messages`. Extraction also sends `response_format`.
 Both send `reasoning_effort` only when the operator chooses it for this model.
 Both omit `max_tokens` and `temperature` because some models reject those parameters.
-The default `pdf_orientation: preserve` follows the source's display rotation. `auto`
-uses a local Tesseract probe and retains the displayed orientation if its vote is uncertain.
-Both operations apply the same PDF render settings. Raw results record nondefault rendering
-per selected page; citation coordinates always refer to the source PDF's displayed page.
+Both operations preserve each PDF page's display rotation. At resolutions above 150 DPI,
+the adapter lowers the target for individual pages that exceed 32 megapixels.
+Raw results record the effective DPI for each page rendered at a nondefault target.
 
 Channel posture (law PS7: a profile claims only what the protocol carries)
 -------------------------------------------------------------------------
 A channel is one named part of the response, such as text, blocks or confidence. The protocol
-carries generated text and no source geometry. A field citation can carry geometry independently
-recovered from the PDF's text layer when you request citations.
+carries generated text without source geometry. Requesting field citations produces a
+`field_citation_unavailable` warning for each non-null value returned by this adapter.
 
 - parse fills `markdown` (native, the model's own output) and `text` (derived with
   `openreading.derive.md_to_text`). Pages keep their source page numbers.
@@ -92,7 +89,7 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from openreading.adapters._json_fields import parse_json_object as _parse_json_object
-from openreading.adapters._pdf_citations import PrintedFields, apply_citations
+from openreading.adapters._json_fields import warn_unavailable_citations
 from openreading.adapters.base import BackendAdapter
 from openreading.derive import md_to_text
 from openreading.liveness import probe_http
@@ -177,7 +174,6 @@ class ProviderProfile:
     key_env: str | None = None
     reasoning_effort: str | None = None
     pdf_dpi: int = _DEFAULT_DPI
-    pdf_orientation: str = "preserve"
 
 
 class OpenAICompatibleClient(Protocol):
@@ -330,8 +326,6 @@ def _descriptor(profile: ProviderProfile) -> AdapterDescriptor:
         descriptor._profile_read_settings["reasoning_effort"] = profile.reasoning_effort
     if profile.pdf_dpi != _DEFAULT_DPI:
         descriptor._profile_read_settings["pdf_dpi"] = profile.pdf_dpi
-    if profile.pdf_orientation != "preserve":
-        descriptor._profile_read_settings["pdf_orientation"] = profile.pdf_orientation
     return descriptor
 
 
@@ -426,11 +420,9 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 if (req.extraction_schema or req.backend.operation == "extract")
                 else "parse"
             )
-            es = req.extraction_schema
-            evidence = PrintedFields(es.json_schema or {}) if es and es.citations else None
             try:
                 renders: list[dict[str, Any]] = []
-                images = self._render(req, deadline, evidence, renders)
+                images = self._render(req, deadline, renders)
             except (RetryableError, TerminalError):
                 raise
             except Exception as e:  # noqa: BLE001
@@ -473,9 +465,6 @@ class OpenAICompatibleAdapter(BackendAdapter):
                         key: totals[key] + counts[key] for key in totals.keys() & counts.keys()
                     }
 
-        if evidence and pages:
-            reply_fields = _parse_json_object(pages[0]["content"]) or {}
-            pages[0]["source_citations"] = evidence.matching(reply_fields)
         job = self.new_job(
             WaitMode.INLINE, state=JobState.SUCCEEDED, idempotency_key=ctx.idempotency_key
         )
@@ -563,7 +552,6 @@ class OpenAICompatibleAdapter(BackendAdapter):
         self,
         req: OpenReadingRequest,
         deadline: float | None,
-        evidence: PrintedFields | None,
         renders: list[dict[str, Any]],
     ) -> list[tuple[str, int]]:
         """Each tuple is (data_url, source_page). `source_page` is the 1-based page number in
@@ -580,7 +568,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
             )
         mime = (d.mime_type or "").lower()
         if mime == "application/pdf" or data[:5] == b"%PDF-":
-            return self._rasterize(data, req, deadline, evidence, renders)
+            return self._rasterize(data, req, deadline, renders)
         if mime in _IMAGE_MIME:
             _selected(1, req)
             return [(_data_url(data, "image/jpeg" if mime == "image/jpg" else mime), 1)]
@@ -594,7 +582,6 @@ class OpenAICompatibleAdapter(BackendAdapter):
         data: bytes,
         req: OpenReadingRequest,
         deadline: float | None,
-        evidence: PrintedFields | None,
         renders: list[dict[str, Any]],
     ) -> list[tuple[str, int]]:
         try:
@@ -610,46 +597,13 @@ class OpenAICompatibleAdapter(BackendAdapter):
             for index in _selected(doc.page_count, req):
                 _remaining(deadline)
                 page = doc[index]
-                if self._dpi > _DEFAULT_DPI or self.profile.pdf_orientation == "auto":
-                    # MuPDF rounds each scaled page edge out to a pixel boundary. Checking the
-                    # unrounded area can admit an oversized pixmap. Quarter turns swap the axes.
-                    scale = self._dpi / 72
-                    rect = page.rect * pymupdf.Matrix(scale, scale)
-                    width = math.ceil(rect.x1) - math.floor(rect.x0)
-                    height = math.ceil(rect.y1) - math.floor(rect.y0)
-                    if width * height > _MAX_RENDER_PIXELS:
-                        raise TerminalError(
-                            f"Rendering source page {index + 1} at {self._dpi} DPI exceeds "
-                            "32 megapixels. Lower pdf_dpi or use preserve at 150 DPI or less.",
-                            backend_code="render_limit",
-                        )
-                angle = 0
-                render: dict[str, Any] = {"page": index + 1, "dpi": self._dpi}
-                if self.profile.pdf_orientation == "auto":
-                    if req.features and req.features.ocr == "off":
-                        render.update(clockwise=0, orientation="unavailable", reason="ocr_disabled")
-                    else:
-                        from openreading.adapters._page_orientation import detect_pdf_orientation
-
-                        orientation = detect_pdf_orientation(page, deadline=deadline)
-                        angle = orientation.clockwise
-                        render.update(
-                            clockwise=angle,
-                            orientation=orientation.status,
-                            reason=orientation.reason,
-                        )
-                        _remaining(deadline)
-                if self.profile.pdf_orientation == "auto" or self._dpi != _DEFAULT_DPI:
+                dpi = _render_dpi(page, self._dpi)
+                if self._dpi != _DEFAULT_DPI:
+                    render = {"page": index + 1, "dpi": dpi}
+                    if dpi != self._dpi:
+                        render["requested_dpi"] = self._dpi
                     renders.append(render)
-                if angle:
-                    matrix = pymupdf.Matrix(self._dpi / 72, self._dpi / 72).prerotate(angle)
-                    pix = page.get_pixmap(matrix=matrix)
-                    pix.set_dpi(self._dpi, self._dpi)
-                else:
-                    pix = page.get_pixmap(dpi=self._dpi)
-                png = pix.tobytes("png")
-                if evidence:
-                    evidence.read_page(page)
+                png = page.get_pixmap(dpi=dpi).tobytes("png")
                 out.append((_data_url(png, "image/png"), index + 1))
             return out
         finally:
@@ -741,15 +695,17 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 "status",
             )
         self._warn_unavailable(resp, mode, outputs)
-        for render in data.get("pdf_render", []):
-            if render.get("orientation") in {"unavailable", "abstained"}:
-                resp.add_warning(
-                    "page_orientation_unconfirmed",
-                    f"Source page {render['page']} kept its original orientation ({render['reason']}).",
-                    "document",
-                )
+        reduced = [r for r in data.get("pdf_render", []) if "requested_dpi" in r]
+        if reduced:
+            page_resolutions = ", ".join(f"page {r['page']} at {r['dpi']} DPI" for r in reduced)
+            resp.add_warning(
+                "pdf_render_dpi_reduced",
+                f"The {reduced[0]['requested_dpi']} DPI target exceeded the 32-megapixel limit. "
+                f"Rendered {page_resolutions}. Check fine detail against the source.",
+                "document",
+            )
         if slim_req.extraction_schema and slim_req.extraction_schema.citations:
-            apply_citations(resp, calls[0].get("source_citations", {}) if calls else {})
+            warn_unavailable_citations(resp)
         if outputs.include_backend_raw:
             resp.backend_raw = BackendRaw(
                 encoding="json",
@@ -786,6 +742,41 @@ class OpenAICompatibleAdapter(BackendAdapter):
         if total is None:
             raise ValueError("The provider omitted token usage for one or more calls.")
         return CostReport(native_unit="token", native_quantity=float(total))
+
+
+def _render_dpi(page: Any, target: int) -> int:
+    """Use the largest supported integer resolution that fits the high-resolution raster budget."""
+    if target <= _DEFAULT_DPI:
+        return target
+
+    import pymupdf
+
+    rect = page.rect
+
+    def fits(dpi: int) -> bool:
+        # MuPDF rounds the scaled edges outwards. Fractional edges can add an entire pixel row.
+        scale = dpi / 72
+        bounds = rect * pymupdf.Matrix(scale, scale)
+        width = math.ceil(bounds.x1) - math.floor(bounds.x0)
+        height = math.ceil(bounds.y1) - math.floor(bounds.y0)
+        return width * height <= _MAX_RENDER_PIXELS
+
+    if fits(target):
+        return target
+    low, high = 72, target - 1
+    if not fits(low):
+        raise TerminalError(
+            f"Source page {page.number + 1} exceeds 32 megapixels even at the minimum "
+            f"resolution of 72 DPI (requested {target} DPI).",
+            backend_code="render_limit",
+        )
+    while low < high:
+        mid = (low + high + 1) // 2
+        if fits(mid):
+            low = mid
+        else:
+            high = mid - 1
+    return low
 
 
 def _remaining(deadline: float | None) -> float:

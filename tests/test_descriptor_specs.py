@@ -50,7 +50,7 @@ EXPECTED_CONFIG_KEYS = {
     "llamaparse-cost-effective": {"base_url"},
     "llamaparse-agentic": {"base_url"},
     "llamaparse-agentic-plus": {"base_url"},
-    "qwen-vl": {"endpoint", "model"},
+    "qwen-vl": {"endpoint", "model", "max_images_per_request"},
     "chunkr": {"base_url"},
     "nuextract": {"base_url"},
     "open-ocr": {"engine"},

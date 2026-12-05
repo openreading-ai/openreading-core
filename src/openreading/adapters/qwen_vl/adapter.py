@@ -9,12 +9,13 @@ Doc parsing is a trained skill: the 'qwenvl html' prompt emits layout-aware HTML
 cookbook), which we parse into blocks with bbox; 'qwenvl markdown' emits markdown; an
 extraction_schema drives a JSON-extraction prompt → typed_fields. Qwen3-VL weights are Apache-2.0.
 
-The endpoint receives all selected page images together for schema extraction. Physical page
-labels distinguish each image in a subset. The reply supplies one document-level field map,
-so a repeated table can keep its rows across pages. Malformed replies produce a partial
-result. The shared schema check reports mismatches against the parsed values.
-A requested field citation can identify a printed PDF label and value
-when both match a unique visible line on a selected page.
+Schema extraction sends the selected page images together, labeled with their physical page numbers.
+One document-level reply can preserve table rows across pages. The built-in adapter accepts up to
+eight images per extraction by default. Set QWEN_VL_MAX_IMAGES_PER_REQUEST to match the endpoint.
+Larger selections fail before rendering. Use pages.ranges or pages.max_pages to select a subset.
+The model returns values without field locations. Requested citations receive a warning for each
+non-null field. Older single-image clients return partial results when page replies repeat a field.
+Only fields occurring in one reply survive that ambiguity.
 """
 
 from __future__ import annotations
@@ -25,8 +26,7 @@ import json
 from html.parser import HTMLParser
 from typing import Any, Protocol, runtime_checkable
 
-from openreading.adapters._json_fields import parse_json_object
-from openreading.adapters._pdf_citations import PrintedFields, apply_citations
+from openreading.adapters._json_fields import parse_json_object, warn_unavailable_citations
 from openreading.adapters.base import BackendAdapter
 from openreading.derive import (
     escape_md,
@@ -84,6 +84,7 @@ N = ChannelGrade.NATIVE
 D = ChannelGrade.DERIVABLE
 
 _DEFAULT_DPI = 150
+_DEFAULT_MAX_IMAGES = 8
 _HTML_PROMPT = "QwenVL HTML"
 _MD_PROMPT = "QwenVL Markdown"
 _DIV_CLASS_MAP = {
@@ -213,6 +214,7 @@ def _descriptor() -> AdapterDescriptor:
             languages=["en", "zh", "and 30+ (Qwen3-VL)"],
             page_range_selection=True,
             input_formats=["png", "jpg", "pdf (rasterized)"],
+            max_pages_per_request="Schema extraction: 8 images by default, configurable per endpoint.",
         ),
         runtime=RuntimeProfile(
             offline_capable=True,
@@ -261,6 +263,12 @@ def _descriptor() -> AdapterDescriptor:
                 env=["QWEN_VL_ENDPOINT"],
                 example="http://localhost:8000/v1",
                 description="OpenAI-compatible endpoint (vLLM/Ollama/SGLang); no data leaves your infra.",
+            ),
+            ConfigField(
+                key="max_images_per_request",
+                env=["QWEN_VL_MAX_IMAGES_PER_REQUEST"],
+                example="8",
+                description="Maximum images sent together for document-level schema extraction.",
             ),
             ConfigField(
                 key="model",
@@ -463,10 +471,12 @@ class QwenVLAdapter(BackendAdapter):
             )
         )
         prompt = self._prompt_for(mode, req)
-        es = req.extraction_schema
-        evidence = PrintedFields(es.json_schema or {}) if es and es.citations else None
+        document_client = (
+            client if mode == "extract" and isinstance(client, _DocumentClient) else None
+        )
+        image_limit = self._image_limit(runtime) if document_client is not None else None
         try:
-            images = self._render(req, evidence)
+            images = self._render(req, image_limit)
         except (RetryableError, TerminalError):
             raise
         except Exception as e:  # noqa: BLE001
@@ -475,9 +485,9 @@ class QwenVLAdapter(BackendAdapter):
         pages: list[dict[str, Any]] = []
         # Existing injected clients can implement the original single-image chat interface.
         try:
-            if mode == "extract" and isinstance(client, _DocumentClient):
+            if document_client is not None:
                 selected = [(number, url) for url, _, _, number in images]
-                content, finish_reason = client.chat_pages(selected, prompt, model)
+                content, finish_reason = document_client.chat_pages(selected, prompt, model)
                 pages.append(
                     {
                         "source_pages": [number for number, _ in selected],
@@ -509,18 +519,6 @@ class QwenVLAdapter(BackendAdapter):
             WaitMode.INLINE, state=JobState.SUCCEEDED, idempotency_key=ctx.idempotency_key
         )
         payload = {"mode": mode, "model": model, "pages": pages, "page_count": len(images)}
-        if evidence:
-            matches = {}
-            for entry in pages:
-                if isinstance(entry.get("content"), str):
-                    candidates = evidence.matching(parse_json_object(entry["content"]) or {})
-                    # A single-image reply can only cite the page it saw. A document-level
-                    # reply saw every selected page used to collect the native PDF evidence.
-                    source_page = entry.get("page")
-                    for key, citation in candidates.items():
-                        if source_page is None or citation["page"] == source_page:
-                            matches[key] = citation
-            payload["source_citations"] = matches
         job.raw = RawResult(
             payload=payload,
             media_type="application/json",
@@ -552,8 +550,22 @@ class QwenVLAdapter(BackendAdapter):
             return f"{instr}Extract the fields described by this JSON schema and reply with ONLY valid JSON:\n{schema}"
         return _MD_PROMPT if mode == "markdown" else _HTML_PROMPT
 
+    @staticmethod
+    def _image_limit(runtime: dict) -> int:
+        raw = runtime.get("max_images_per_request", _DEFAULT_MAX_IMAGES)
+        try:
+            limit = int(str(raw))
+        except ValueError:
+            limit = 0
+        if limit < 1:
+            raise TerminalError(
+                "QWEN_VL_MAX_IMAGES_PER_REQUEST requires a positive integer.",
+                backend_code="invalid_config",
+            )
+        return limit
+
     def _render(
-        self, req: OpenReadingRequest, evidence: PrintedFields | None = None
+        self, req: OpenReadingRequest, image_limit: int | None
     ) -> list[tuple[str, int, int, int]]:
         """Each tuple is (data_url, width_px, height_px, source_page). `source_page` is the
         1-based SOURCE-document page number — preserved so page subsetting never renumbers to
@@ -582,11 +594,16 @@ class QwenVLAdapter(BackendAdapter):
 
         out = []
         with fitz.open(stream=data, filetype="pdf") as doc:
-            for index in self._selected(doc.page_count, req):
+            indices = self._selected(doc.page_count, req)
+            if image_limit is not None and len(indices) > image_limit:
+                raise TerminalError(
+                    f"Qwen-VL extraction selected {len(indices)} images, exceeding the configured "
+                    f"limit of {image_limit}. Select a subset with pages.ranges or pages.max_pages.",
+                    backend_code="doc_too_large",
+                )
+            for index in indices:
                 page = doc[index]
                 pix = page.get_pixmap(dpi=self._dpi)
-                if evidence:
-                    evidence.read_page(page)
                 out.append(
                     (
                         self._data_url(pix.tobytes("png"), "image/png"),
@@ -693,7 +710,7 @@ class QwenVLAdapter(BackendAdapter):
         )
         resp.channel_provenance = _PROVENANCE.get(mode)
         if slim_req.extraction_schema and slim_req.extraction_schema.citations:
-            apply_citations(resp, data.get("source_citations", {}))
+            warn_unavailable_citations(resp)
         if truncated:
             resp.add_warning(
                 "output_truncated",
@@ -722,6 +739,7 @@ class QwenVLAdapter(BackendAdapter):
         replies: list[dict],
     ) -> tuple[dict[str, TypedField] | None, ResponseError | None]:
         values: dict[str, Any] = {}
+        repeated: set[str] = set()
         for reply in replies:
             fields = (
                 parse_json_object(reply["content"])
@@ -734,13 +752,18 @@ class QwenVLAdapter(BackendAdapter):
                 )
             # Older jobs and single-image clients can return one object per page. Overlapping
             # keys cannot establish whether the pages continue a row, repeat it, or disagree.
-            if values.keys() & fields.keys():
-                return None, ResponseError(
-                    code="backend_validation",
-                    message="Separate page replies contain overlapping fields. Their document-level relationship is unknown.",
-                )
+            repeated.update(values.keys() & fields.keys())
             values.update(fields)
-        return {key: TypedField(value=value) for key, value in values.items()}, None
+        error = None
+        if repeated:
+            error = ResponseError(
+                code="backend_validation",
+                message=f"Separate page replies repeated these fields: {', '.join(sorted(repeated))}. "
+                "Their document-level relationship is unknown.",
+            )
+        return {
+            key: TypedField(value=value) for key, value in values.items() if key not in repeated
+        }, error
 
     def _parse_html(self, content: str, w: int, h: int, page: int):
         parser = _QwenHTMLParser()

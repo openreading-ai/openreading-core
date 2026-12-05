@@ -158,15 +158,14 @@ def test_parse_sends_one_image_call_per_page_and_returns_markdown():
     assert "confidence" not in json.dumps(d["document"])
 
 
-@pytest.mark.parametrize("dpi,orientation", [(288, "preserve"), (150, "auto"), (72, "auto")])
-def test_render_limit_checks_integer_pixels_before_either_raster(monkeypatch, dpi, orientation):
+def test_high_resolution_checks_minimum_integer_pixel_bounds_before_allocating(monkeypatch):
     import pymupdf
 
     from openreading.adapters.openai_compatible import adapter as provider
 
     # The fractional area is below 20,000; the rendered raster is 101 by 200.
     with pymupdf.open() as doc:
-        doc.new_page(width=100.1 * 72 / dpi, height=199.4 * 72 / dpi)
+        doc.new_page(width=100.1, height=199.4)
         req = _req(
             document={
                 "bytes_base64": base64.b64encode(doc.tobytes()).decode(),
@@ -177,8 +176,8 @@ def test_render_limit_checks_integer_pixels_before_either_raster(monkeypatch, dp
     monkeypatch.setattr(
         pymupdf.Page, "get_pixmap", lambda *a, **kw: pytest.fail("allocated pixels")
     )
-    profile = replace(KEYED, pdf_dpi=dpi, pdf_orientation=orientation)
-    with pytest.raises(TerminalError, match="32 megapixels") as exc:
+    profile = replace(KEYED, pdf_dpi=288)
+    with pytest.raises(TerminalError, match=r"page 1.*32 megapixels.*72 DPI") as exc:
         OpenAICompatibleAdapter(profile).submit(req, _ctx())
     assert exc.value.backend_code == "render_limit"
 
@@ -734,101 +733,32 @@ def test_live_parse_against_the_openai_api():  # pragma: no cover - keyed live l
     assert resp.document.markdown
 
 
+@pytest.mark.parametrize("citations", [True, False])
 @respx.mock
-def test_requested_citations_identify_unique_printed_pairs_on_selected_rotated_page():
-    import pymupdf
-
-    with pymupdf.open() as doc:
-        doc.new_page().insert_text((24, 64), "Item reference: alternate")
-        page = doc.new_page(width=360, height=480)
-        page.insert_text((24, 64), "Item reference: A-275")
-        page.insert_text((24, 96), "Set size = 4")
-        page.set_rotation(90)
-        expected = page.search_for("Set size = 4")[0] * page.rotation_matrix
-        display_width, display_height = page.rect.width, page.rect.height
-        pdf_bytes = doc.tobytes()
-    fields = {"part": "A-275", "setSize": 4}
-    req = _req(
-        document={
-            "bytes_base64": base64.b64encode(pdf_bytes).decode(),
-            "mime_type": "application/pdf",
-        },
-        pages={"ranges": [{"start": 2, "end": 2}]},
-        extraction_schema={
-            "citations": True,
-            "json_schema": {
-                "properties": {
-                    "part": {"title": "Item reference", "type": "string"},
-                    "setSize": {"type": "integer"},
-                }
-            },
-        },
-    )
-    respx.post(CHAT).mock(return_value=httpx.Response(200, json=_reply(json.dumps(fields))))
-    resp = _run(OpenAICompatibleAdapter(KEYED), req)
-    assert resp.status.state is ResponseState.SUCCEEDED
-    assert resp.typed_fields["part"].citations[0].text == "Item reference: A-275"
-    cite = resp.typed_fields["setSize"].citations[0]
-    assert cite.page == cite.bbox.page == 2
-    assert cite.text == "Set size = 4"
-    assert [cite.bbox.x, cite.bbox.y, cite.bbox.w, cite.bbox.h] == pytest.approx(
-        [
-            expected.x0 / display_width,
-            expected.y0 / display_height,
-            expected.width / display_width,
-            expected.height / display_height,
-        ]
-    )
-    assert not any(w.code == "field_citation_unavailable" for w in resp.warnings or [])
-    req.extraction_schema.citations = False
-    assert _run(OpenAICompatibleAdapter(KEYED), req).typed_fields["part"].citations is None
-
-
-@respx.mock
-def test_requested_citations_abstain_when_print_does_not_corroborate_returned_field():
+def test_matching_pdf_text_cannot_verify_a_model_field(citations):
     import pymupdf
 
     with pymupdf.open() as doc:
         page = doc.new_page()
-        page.insert_text((24, 64), "Count: 4")
-        page.insert_text((24, 96), "Unit price: 150")
-        page.insert_text((24, 128), "Amount: 10")
-        page.insert_text((24, 160), "Maker: hidden", render_mode=3)
-        page.insert_text((24, 192), "SKU: keep private")
-        page.draw_rect((45, 183, 119, 194), fill=(0, 0, 0))
-        page.insert_text((24, 218), "Grade: redact")
-        page.add_redact_annot((61, 204, 100, 222))
-        doc.new_page().insert_text((24, 64), "Count: 5")
-        pdf_bytes = doc.tobytes()
-    fields = {
-        "count": 4,
-        "quantity": 150,
-        "price": 50,
-        "total": 10,
-        "cost": 10,
-        "maker": "hidden",
-        "sku": "keep private",
-        "grade": "redact",
-        "details": [{"line": 1}],
-        "missing": None,
-    }
-    props = dict.fromkeys(fields, {})
-    props.update(total={"title": "Amount"}, cost={"title": "Amount"}, price={"title": "Unit price"})
+        page.insert_text((24, 64), "Revision: A")
+        page.insert_text((24, 96), "Drawing: EX-123     Revision: B")
+        source = base64.b64encode(doc.tobytes()).decode()
     req = _req(
-        document={
-            "bytes_base64": base64.b64encode(pdf_bytes).decode(),
-            "mime_type": "application/pdf",
+        document={"bytes_base64": source, "mime_type": "application/pdf"},
+        extraction_schema={
+            "citations": citations,
+            "json_schema": {"properties": {"revision": {}, "finish": {}}},
         },
-        pages=None,
-        extraction_schema={"citations": True, "json_schema": {"properties": props}},
     )
-    respx.post(CHAT).mock(return_value=httpx.Response(200, json=_reply(json.dumps(fields))))
+    respx.post(CHAT).mock(
+        return_value=httpx.Response(200, json=_reply('{"revision":"A","finish":null}'))
+    )
     resp = _run(OpenAICompatibleAdapter(KEYED), req)
-    assert {k: field.value for k, field in resp.typed_fields.items()} == fields
+    assert resp.status.state is ResponseState.SUCCEEDED
+    assert resp.typed_fields["revision"].value == "A"
     assert all(field.citations is None for field in resp.typed_fields.values())
-    assert {w.field for w in resp.warnings if w.code == "field_citation_unavailable"} == {
-        f"typed_fields.{k}.citations" for k in fields if k != "missing"
-    }
+    warnings = {w.field for w in resp.warnings or [] if w.code == "field_citation_unavailable"}
+    assert warnings == ({"typed_fields.revision.citations"} if citations else set())
 
 
 @respx.mock

@@ -1297,15 +1297,7 @@
           "type": "integer",
           "minimum": 72,
           "maximum": 600,
-          "description": "PDF render resolution for this vision endpoint, default 150 DPI. Each page must fit within 32 megapixels when selecting above 150 DPI or using auto orientation."
-        },
-        "pdf_orientation": {
-          "type": "string",
-          "enum": [
-            "preserve",
-            "auto"
-          ],
-          "description": "Keep the PDF's displayed orientation by default. Auto can correct sideways printed text when local OCR corroborates a quarter-turn."
+          "description": "PDF render resolution for this vision endpoint, default 150 DPI. Targets above 150 DPI may be reduced per page to fit within 32 megapixels. The minimum supported resolution is 72 DPI."
         }
       }
     }

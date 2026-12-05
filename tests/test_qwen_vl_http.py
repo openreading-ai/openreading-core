@@ -67,6 +67,79 @@ def test_extract_repeated_rows_in_one_request_with_original_page_numbers():
 
 
 @respx.mock
+def test_extraction_rejects_oversized_selection_before_any_rasterization(monkeypatch):
+    pymupdf = pytest.importorskip("pymupdf")
+    with pymupdf.open() as doc:
+        for _ in range(30):
+            doc.new_page(width=180, height=140)
+        source = b64encode(doc.tobytes()).decode()
+    req = OpenReadingRequest.model_validate(
+        {
+            "document": {"bytes_base64": source, "mime_type": "application/pdf"},
+            "backend": {"id": "qwen-vl"},
+            "extraction_schema": {"json_schema": {"type": "object"}},
+        }
+    )
+    monkeypatch.setattr(
+        pymupdf.Page,
+        "get_pixmap",
+        lambda *a, **kw: pytest.fail("rendered before checking selection"),
+    )
+    adapter = QwenVLAdapter(client=_HttpxQwenClient(_ENDPOINT))
+    with pytest.raises(TerminalError, match="pages.max_pages") as exc:
+        adapter.submit(req, RunContext())
+    assert exc.value.backend_code == "doc_too_large"
+    assert "30" in str(exc.value) and "8" in str(exc.value)
+    assert len(respx.calls) == 0
+
+
+@respx.mock
+def test_operator_image_limit_checks_only_selected_pages():
+    pymupdf = pytest.importorskip("pymupdf")
+    with pymupdf.open() as doc:
+        for _ in range(3):
+            doc.new_page(width=180, height=140)
+        source = b64encode(doc.tobytes()).decode()
+    req = OpenReadingRequest.model_validate(
+        {
+            "document": {"bytes_base64": source, "mime_type": "application/pdf"},
+            "backend": {"id": "qwen-vl"},
+            "extraction_schema": {"json_schema": {"type": "object"}},
+        }
+    )
+    adapter = QwenVLAdapter(client=_HttpxQwenClient(_ENDPOINT))
+    ctx = RunContext(runtime={"max_images_per_request": "2"})
+    with pytest.raises(TerminalError, match="pages.max_pages") as exc:
+        adapter.submit(req, ctx)
+    assert exc.value.backend_code == "doc_too_large"
+    chosen = OpenReadingRequest.model_validate({**req.model_dump(), "pages": {"max_pages": 2}})
+    route = respx.post(f"{_ENDPOINT}/chat/completions").mock(
+        return_value=httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]},
+        )
+    )
+    job = adapter.submit(chosen, ctx)
+    assert job.raw.payload["pages"][0]["source_pages"] == [1, 2]
+    assert route.call_count == 1
+
+
+@pytest.mark.parametrize("value", ["many", "0", "1.5", "-2"])
+def test_invalid_image_limit_reports_configuration_error(value):
+    req = OpenReadingRequest.model_validate(
+        {
+            "document": {"bytes_base64": "ZA==", "mime_type": "application/pdf"},
+            "backend": {"id": "qwen-vl"},
+            "extraction_schema": {"json_schema": {"type": "object"}},
+        }
+    )
+    adapter = QwenVLAdapter(client=_HttpxQwenClient(_ENDPOINT))
+    with pytest.raises(TerminalError, match="QWEN_VL_MAX_IMAGES_PER_REQUEST") as exc:
+        adapter.submit(req, RunContext(runtime={"max_images_per_request": value}))
+    assert exc.value.backend_code == "invalid_config"
+
+
+@respx.mock
 def test_chat_posts_openai_compatible_body_with_bearer_auth():
     route = respx.post(f"{_ENDPOINT}/chat/completions").mock(
         return_value=httpx.Response(200, json=_OK)

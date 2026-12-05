@@ -202,8 +202,7 @@ readers the field paths, optional-value rules, and distinctions between outer re
     exists, the operation or mode this run chose does not carry it), ``typed_fields_empty``,
     ``confidence_unavailable``, ``page_attribution_unavailable``, ``cost_unavailable``,
     ``field_citation_unavailable`` (a requested field citation lacked independent source evidence),
-    ``page_orientation_unconfirmed`` (an automatic orientation probe abstained or could not
-    run, so the PDF's own display orientation was retained),
+    ``pdf_render_dpi_reduced`` (a rendered page needed a lower resolution to fit its pixel budget),
     ``ocr_skipped`` (automatic local OCR disabled or missing its configured, verified assets).
   - the output is degraded: ``typed_fields_malformed`` (the vendor's structured output was not
     a JSON object, so the response is PARTIAL), ``typed_fields_unverified``,
@@ -505,7 +504,7 @@ Schema version history (oldest first)
   ``openai-compatible`` profile with ``kind``, ``base_url``, ``model`` and an optional
   ``key_env`` variable NAME. ``openreading.config`` adds the checks a schema cannot express, such
   as refusing a name that shadows a built-in backend id.
-- Strategy config v0.6 adds optional ``pdf_dpi``, ``pdf_orientation`` and ``reasoning_effort``
+- Strategy config v0.6 adds optional ``pdf_dpi`` and ``reasoning_effort``
   to provider profiles. These settings affect parsing and extraction.
 - Schema check: response v0.4 (additive over v0.3). It adds the optional top-level
   ``schema_check`` object and the three schema-check warning codes. ``schema_check.schema_ref``

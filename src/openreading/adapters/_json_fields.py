@@ -1,10 +1,12 @@
-"""Parse model-generated JSON field objects for the shared schema check."""
+"""Normalize JSON field objects from chat models and report unavailable field citations."""
 
 from __future__ import annotations
 
 import json
 import math
 from typing import Any
+
+from openreading.types.response import NormalizedResponse
 
 
 def parse_json_object(content: str) -> dict[str, Any] | None:
@@ -36,3 +38,14 @@ def parse_json_object(content: str) -> dict[str, Any] | None:
     except (ValueError, RecursionError):
         return None
     return obj if isinstance(obj, dict) else None
+
+
+def warn_unavailable_citations(response: NormalizedResponse) -> None:
+    """Tell callers when a chat response supplies a field without a verifiable source location."""
+    for key, field in (response.typed_fields or {}).items():
+        if field.value is not None and not field.citations:
+            response.add_warning(
+                "field_citation_unavailable",
+                "The model response does not supply a verified source location for this field.",
+                f"typed_fields.{key}.citations",
+            )

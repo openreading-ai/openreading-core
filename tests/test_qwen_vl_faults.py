@@ -171,7 +171,7 @@ def test_unparseable_extraction_json_yields_no_typed_fields():
     assert resp.status.error.code == "backend_validation"
 
 
-def test_schema_check_keeps_an_invalid_field_and_its_source_evidence():
+def test_schema_check_keeps_an_invalid_field_and_warns_when_its_citation_is_unavailable():
     with fitz.open() as document:
         document.new_page().insert_text((50, 50), "Count: pending")
         pdf = base64.b64encode(document.tobytes()).decode()
@@ -197,7 +197,11 @@ def test_schema_check_keeps_an_invalid_field_and_its_source_evidence():
     }
     count = resp.typed_fields["count"]
     assert count.value == "pending"
-    assert [(c.page, c.text) for c in count.citations] == [(1, "Count: pending")]
+    assert count.citations is None
+    assert any(
+        w.code == "field_citation_unavailable" and w.field == "typed_fields.count.citations"
+        for w in resp.warnings
+    )
 
 
 def test_repeated_json_key_is_a_partial_extraction():
@@ -211,20 +215,30 @@ def test_repeated_json_key_is_a_partial_extraction():
 def test_old_single_image_client_reports_overlapping_fields_across_pages():
     class PageClient:
         def __init__(self):
-            self.rows = iter(['{"items":[{"id":"A"}]}', '{"items":[{"id":"B"}]}'])
+            self.rows = iter(
+                [
+                    '{"items":[{"id":"A"}],"currency":"USD"}',
+                    '{"items":[{"id":"B"}],"qty":20}',
+                    '{"items":[{"id":"C"}]}',
+                ]
+            )
 
         def chat(self, image_data_url, prompt, model):
             return next(self.rows), "stop"
 
     req = _req(
-        document={"bytes_base64": _pdf(2), "mime_type": "application/pdf"},
+        document={"bytes_base64": _pdf(3), "mime_type": "application/pdf"},
         extraction_schema={"json_schema": {"type": "object"}},
         outputs={"include_backend_raw": True},
     )
     resp = _run(QwenVLAdapter(client=PageClient()), req)
     assert resp.status.state.value == "partial"
-    assert resp.typed_fields is None
-    assert len(resp.backend_raw.payload["pages"]) == 2
+    assert {key: field.value for key, field in resp.typed_fields.items()} == {
+        "currency": "USD",
+        "qty": 20,
+    }
+    assert "items" in resp.status.error.message
+    assert [page["page"] for page in resp.backend_raw.payload["pages"]] == [1, 2, 3]
 
 
 def test_out_of_range_extraction_sends_no_pages():

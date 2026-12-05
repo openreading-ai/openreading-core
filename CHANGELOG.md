@@ -64,18 +64,19 @@
 
 ## Unreleased domain extraction
 
+- Strategy config v0.6 adds `pdf_dpi` (72–600) and `reasoning_effort` to chat-completions
+  provider profiles. Pages follow the PDF's display rotation. The defaults are 150 DPI and the
+  endpoint's reasoning setting. Above 150 DPI, oversized pages use the highest resolution that
+  fits 32 megapixels. A warning identifies each reduction.
+- The built-in `qwen-vl` reader accepts up to eight selected page images together for
+  document-level extraction by default. Set `QWEN_VL_MAX_IMAGES_PER_REQUEST` for your endpoint.
+  An oversized selection fails before rendering. With a legacy single-image client, overlapping
+  fields produce a partial result that keeps the unambiguous fields.
+- Both chat adapters label extraction images with their original page numbers and reject replies
+  with duplicate JSON keys. Requested field citations carry a warning when the chat response
+  supplies no verified location for a non-null value.
 - The local `dxf` reader preserves font-coded symbols in machining notes and dimension captions.
   Unresolved symbols are reported as partial conversion.
-
-- Strategy config v0.6 adds optional `pdf_dpi` (72–600), `pdf_orientation` (`preserve`
-  or `auto`) and `reasoning_effort` to chat-completions provider profiles. Parsing and extraction
-  default to a 150 DPI source-oriented image and the endpoint's reasoning setting. Auto
-  orientation uses local OCR and reports uncertain pages. Auto orientation and resolutions above
-  150 DPI have a 32 megapixel limit per output page.
-- The built-in `qwen-vl` adapter submits selected pages together for document-level schema
-  extraction. Both visual adapters retain returned fields for the shared schema check and
-  reject ambiguous replies containing duplicate JSON keys. Requested citations can locate a uniquely printed, labeled top-level
-  scalar on a native PDF text line. Unsupported field citations carry an explicit warning.
 
 - Add `parse --schema FILE`, which sends a JSON Schema file as `extraction_schema.json_schema`.
   The CLI could previously send extraction instructions only. A malformed schema exits 2 before any backend runs.
