@@ -1885,6 +1885,10 @@ def cmd_compare(args) -> int:
                 with contextlib.redirect_stdout(sys.stderr):
                     r = api.run(doc, backend=bid, deadline_ms=deadline_ms)
             except _CLEAN_EXIT3_ERRORS as e:
+                # Readiness is checked before the backend sees this document.
+                if args.all_ready and isinstance(e, TerminalError):
+                    print(f"[{bid}] skipped: {e}", file=sys.stderr)
+                    continue
                 # missing creds → names vars + signup; a RetryableError (rate-limit exhaustion, or
                 # a poll job past its deadline/MAX_CONSECUTIVE_FAULTS) gets the same clean exit (BL-122).
                 # An UnsupportedFeatureError gets it too (BL-129) — this generic handler has no
@@ -1900,6 +1904,13 @@ def cmd_compare(args) -> int:
             sources.append("fanout")
             if save:
                 (save / f"{bid}.json").write_text(json.dumps(r, indent=2))
+        if len(responses) < 2:
+            print(
+                f"[compare] {len(responses)} of {len(ids)} ready backends returned a response. "
+                "A comparison needs at least two responses.",
+                file=sys.stderr,
+            )
+            return 3
     else:
         if len(args.inputs) < 2:
             print(
@@ -2261,8 +2272,9 @@ diffs leads with a content verdict, then tables, types and block counts, so
 repackaged text never reads as missing text. When every subject is a
 batch-result from `parse <folder>`, documents pair across runs into a corpus
 report, so name each run after the backend that produced it. Fan-out runs
-serially, so --all-ready cannot stampede a rate limit. --from reads completed
-parallel outputs only. Sequential steps retain none. Races can cancel them.
+serially. --all-ready reports terminal backend failures on stderr and compares
+the remaining responses. --from reads completed parallel outputs only.
+Sequential steps retain none. Races can cancel them.
 Corpus mode refuses --baseline, --truth and --show-agreements.
 
 Then:
@@ -2270,8 +2282,8 @@ Then:
   openreading explain report.json    # the same delta, rendered as a table
 
 Exits: 0 ok. 2 misuse (under two subjects, an unknown fan-out backend,
---format diff with other than two, mixed subject kinds). 3 a fanned-out
-backend cannot run. 5 a bad envelope, or --from found none. 1 anything else.
+--format diff with other than two, mixed subject kinds). 3 a backend failed
+or skips left fewer than two results. 5 bad envelope or no candidates. 1 other.
 
 More: openreading help compare, openreading help chaining""",
     "explain": """\
@@ -3020,7 +3032,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="comma-separated backend ids to fan out over one document. Fan-out is serial, so "
         "it cannot stampede a rate limit, and each backend is a full billed run",
     )
-    pick.add_argument("--all-ready", action="store_true", help="fan out over every ready backend")
+    pick.add_argument(
+        "--all-ready",
+        action="store_true",
+        help="try every ready backend, report terminal failures on stderr, and compare the "
+        "remaining responses",
+    )
     pick.add_argument(
         "--from",
         dest="from_response",
