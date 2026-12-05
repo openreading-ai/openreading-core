@@ -10,7 +10,7 @@ The payload preserves each item's provider label, parent reference, order, and p
 Ordinary API and HTTP requests share one converter per process through convert_shared.
 Conversions are serialized because the pipeline and its native session carry mutable state.
 Changed settings or asset hashes evict the existing converter before another request can reuse it.
-Failed conversions discard the converter so subsequent requests start with fresh native state.
+Failed native conversions discard the converter. Refused CAD inputs preserve its native state.
 Replacement collects unreachable native-session cycles before another model is initialized.
 Assets are verified on every call. The cache retains no document inputs or conversion results.
 Request OCR modes select stages inside the loaded pipeline without replacing its layout session.
@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Literal
 
 from openreading.adapters.docling_local.config import LocalDoclingConfig
+from openreading.adapters.dxf.entities import DXFReadError
 
 OcrMode = Literal["auto", "force", "off"]
 
@@ -216,6 +217,9 @@ class _SharedClient:
                 if ocr_mode is None:
                     return self.client.convert(data)
                 return self.client.convert(data, ocr_mode=ocr_mode)
+            except DXFReadError:
+                # Delegated CAD reads never enter the native conversion pipeline.
+                raise
             except BaseException:
                 self._discard()
                 raise

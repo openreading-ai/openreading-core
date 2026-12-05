@@ -13,7 +13,7 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from typing import Any, cast
 from urllib.parse import quote
@@ -54,7 +54,14 @@ _GDT = {
     "x": "depth",
     "y": "conical taper",
 }
-_GDT_FONTS = {"gdt", "gdt.shx", "gdt.ttf"}
+# AutoCAD Mechanical documents v/x for counterbore/depth and Autodesk Support documents n
+# for diameter. Inventor's AIGDT glyph chart also identifies w as countersink. Restrict
+# aliases to verified codes: related fonts need not encode every symbol identically.
+_GDT_FONTS = {
+    "gdt": _GDT,
+    "amgdt": {char: _GDT[char] for char in "nvx"},
+    "aigdt": {char: _GDT[char] for char in "nvwx"},
+}
 _UNKNOWN_GLYPH = "A CAD annotation contains an unrecognized GDT glyph."
 _TEXT = {"TEXT", "MTEXT", "ATTRIB", "ATTDEF"}
 _MAX_VISITS = 250_000
@@ -72,20 +79,44 @@ class _Caption:
     unknown: bool = False
 
 
-def _gdt_word(word: str) -> _Caption:
-    characters = "".join(word.split())
-    glyphs = tuple(_GDT.get(char, f"[unknown GDT glyph {char!r}]") for char in characters)
-    return _Caption(" ".join(glyphs), glyphs, any(char not in _GDT for char in characters))
+def _gdt_family(font: str) -> str:
+    if "gdt" not in font.casefold():
+        return ""
+    # CAD styles may name a Windows or Unix font path, or a padded SHX/TTF filename.
+    path = PureWindowsPath(font.casefold())
+    family = (path.stem if path.suffix in {".shx", ".ttf", ".otf"} else path.name).rstrip("_")
+    return family if "gdt" in family else ""
+
+
+def _gdt_word(word: str, family: str) -> _Caption:
+    symbols = _GDT_FONTS.get(family)
+    if symbols is None:
+        marker = f"[unknown GDT font {family!r}: {word!r}]"
+        return _Caption(marker, (marker,), True)
+    parts = []
+    glyphs = []
+    unknown = False
+    for token in re.findall(r"[0-9.]+|[^\s]", word):
+        if token[0] in "0123456789." and family in {"gdt", "aigdt"}:
+            parts.append(token)
+            continue
+        symbol = symbols.get(token)
+        if symbol is None:
+            symbol = f"[unknown GDT glyph {token!r}]"
+            unknown = True
+        parts.append(symbol)
+        glyphs.append(symbol)
+    return _Caption(" ".join(parts), tuple(glyphs), unknown)
 
 
 def _mtext(raw: str, font: str = "") -> _Caption:
     from ezdxf.tools.text import MTextContext, MTextParser, TokenType, plain_mtext
 
-    if font not in _GDT_FONTS and r"\fgdt" not in raw.casefold():
+    if not font and (r"\f" not in raw.casefold() or "gdt" not in raw.casefold()):
         return _Caption(str(plain_mtext(raw)))
     # Formatting can nest, restore the previous font or change in the middle of a word.
     ctx = MTextContext()
-    if font in _GDT_FONTS:
+    if font:
         from ezdxf.fonts.font_face import FontFace
 
         ctx.font_face = FontFace(family=font)
@@ -99,8 +130,9 @@ def _mtext(raw: str, font: str = "") -> _Caption:
                 word = upper + divider + lower
             else:
                 word = cast(str, token.data)
-            if token.ctx.font_face.family.casefold() in _GDT_FONTS:
-                decoded = _gdt_word(word)
+            family = _gdt_family(token.ctx.font_face.family)
+            if family:
+                decoded = _gdt_word(word, family)
                 parts.append(f" {decoded.text} ")
                 glyphs.extend(decoded.glyphs)
                 unknown |= decoded.unknown
@@ -121,11 +153,11 @@ def _content(entity) -> tuple[str, _Caption]:
     font = ""
     style = entity.dxf.get("style", "Standard")
     if entity.doc is not None and style in entity.doc.styles:
-        font = entity.doc.styles.get(style).dxf.get("font", "").casefold()
+        font = _gdt_family(entity.doc.styles.get(style).dxf.get("font", ""))
     if entity.dxftype() == "MTEXT":
         return entity.text, _mtext(entity.text, font)
     text = entity.plain_text()
-    return entity.dxf.text, _gdt_word(text) if font in _GDT_FONTS else _Caption(text)
+    return entity.dxf.text, _gdt_word(text, font) if font else _Caption(text)
 
 
 def _frame(raw: str) -> tuple[list[list[str]], bool]:
@@ -418,11 +450,15 @@ class _Projection:
         if name in ancestors or len(path) >= _MAX_DEPTH:
             self.losses["A recursive or deeply nested block reference was skipped."] += 1
             return
-        count = entity.dxf.row_count * entity.dxf.column_count
-        if count > _MAX_VISITS:
-            self.losses["A block array exceeds the placed entity limit."] += 1
-            return
         array = entity.mcount > 1
+        if array:
+            # multi_insert scans the full grid even if some placements coincide.
+            # visit already counted the INSERT itself.
+            additional = entity.dxf.row_count * entity.dxf.column_count - 1
+            if additional > _MAX_VISITS - self.visits:
+                self.losses["A block array exceeds the placed entity limit."] += 1
+                return
+            self.visits += additional
         for i, placed in enumerate(entity.multi_insert() if array else [entity]):
             next_path = (*path, f"{handle}[{i}]" if array else handle)
             # Attached ATTRIB positions already include their immediate INSERT transform.

@@ -288,7 +288,7 @@ def test_public_and_retained_dxf_profile_preserve_entity_evidence(tmp_path, monk
     drawing.saveas(source)
     monkeypatch.setattr(LocalDoclingConfig, "validate_assets", lambda self: {})
     monkeypatch.setenv("DOCLING_LOCAL_ASSETS", str(tmp_path))
-    options = {"outputs": {"text": True, "blocks": True, "markdown": False}}
+    options = {"outputs": {"text": True, "blocks": True, "markdown": False, "tables": "cells"}}
     result = run(str(source), backend="docling_local", **options)
     assert result["backend"]["id"] == "docling_local"
     assert "Fixture bore note" in result["document"]["text"]
@@ -296,6 +296,10 @@ def test_public_and_retained_dxf_profile_preserve_entity_evidence(tmp_path, monk
     assert "page_count" not in result["document"]
     assert not any("bbox" in block for block in result["document"]["pages"][0]["blocks"])
     warnings = {warning["code"]: warning["message"] for warning in result["warnings"]}
+    assert any(
+        w["code"] == "unsupported_channel" and w.get("field") == "table_cells"
+        for w in result["warnings"]
+    )
     assert warnings["delegated_reader"] == "The docling_local profile read this document with dxf."
     assert "page_attribution_unavailable" in warnings
     assert "ocr_skipped" not in warnings

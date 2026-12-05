@@ -61,7 +61,6 @@ from openreading.router.registry import Registry, check_protocol_version_floor
 
 BUILTIN_ADAPTERS: dict[str, Callable[[], BackendAdapter]] = {
     "pymupdf": PyMuPDFAdapter,
-    "dxf": DXFAdapter,
     "aws-textract": AWSTextractAdapter,
     "azure-document-intelligence": AzureDocumentIntelligenceAdapter,
     "reducto": ReductoAdapter,
@@ -82,6 +81,7 @@ BUILTIN_ADAPTERS: dict[str, Callable[[], BackendAdapter]] = {
     "nuextract": NuExtractAdapter,
     "open-ocr": OpenOCRAdapter,
     "mistral-ocr": MistralOCRAdapter,
+    "dxf": DXFAdapter,
 }
 
 

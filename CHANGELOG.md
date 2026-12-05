@@ -76,8 +76,12 @@
 - Both chat adapters label extraction images with their original page numbers and reject replies
   with duplicate JSON keys. Requested field citations carry a warning when the chat response
   supplies no verified location for a non-null value.
-- The local `dxf` reader preserves font-coded symbols in machining notes and dimension captions.
-  Unresolved symbols are reported as partial conversion.
+- The local `dxf` reader decodes verified machining symbols in GDT, AMGDT and AIGDT fonts.
+  Unrecognized symbols preserve the original annotation and produce a partial conversion.
+  Block arrays share the drawing's traversal limit. Requests for table cells receive a warning.
+- `compare --all-ready` reports terminal backend failures on stderr and compares the responses
+  from the remaining readers. A comparison requires at least two responses. Explicit
+  `--backends` selection still stops at the first failure.
 
 - Add `parse --schema FILE`, which sends a JSON Schema file as `extraction_schema.json_schema`.
   The CLI could previously send extraction instructions only. A malformed schema exits 2 before any backend runs.

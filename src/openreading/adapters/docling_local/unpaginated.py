@@ -112,6 +112,7 @@ def project_unpaginated(
     for channel, requested in [
         ("markdown", outputs.markdown),
         ("typed_fields", outputs.typed_fields),
+        ("table_cells", reader == "dxf" and outputs.tables == "cells"),
     ]:
         if requested:
             response.add_warning(
