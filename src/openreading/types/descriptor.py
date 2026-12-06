@@ -257,6 +257,7 @@ class AdapterDescriptor(BaseModel):
 
     # Local connection settings participate in replay identity without entering the wire catalog.
     _profile_base_url: str | None = PrivateAttr(default=None)
+    _profile_read_settings: dict[str, str | int] = PrivateAttr(default_factory=dict)
     # The built-in client's factory origin also accepts its saved key when repeated in dotenv.
     _default_origin: str | None = PrivateAttr(default=None)
     # SDK-native destination selectors also govern whether a project can read a saved key.
@@ -273,4 +274,6 @@ def descriptor_digest(descriptor: AdapterDescriptor) -> str:
     data = descriptor.to_schema_dict()
     if descriptor._profile_base_url is not None:
         data["profile_base_url"] = descriptor._profile_base_url
+    if descriptor._profile_read_settings:
+        data["profile_read_settings"] = descriptor._profile_read_settings
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()

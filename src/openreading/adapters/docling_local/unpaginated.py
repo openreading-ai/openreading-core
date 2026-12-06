@@ -13,7 +13,9 @@ from openreading.types.request import Outputs
 from openreading.types.response import BackendInfo, Document, NormalizedResponse, Page, Status
 
 
-def project_unpaginated(payload: dict, outputs: Outputs) -> NormalizedResponse:
+def project_unpaginated(
+    payload: dict, outputs: Outputs, *, backend_id: str = "docling_local"
+) -> NormalizedResponse:
     blocks = []
     for index, item in enumerate(payload["items"]):
         label = item.get("label", "text")
@@ -63,19 +65,31 @@ def project_unpaginated(payload: dict, outputs: Outputs) -> NormalizedResponse:
                 else None,
             )
         ]
+    reader = payload.get("reader")
     response = NormalizedResponse(
         status=Status(
             state=ResponseState.PARTIAL if payload.get("partial") else ResponseState.SUCCEEDED
         ),
-        backend=BackendInfo(id="docling_local", type=BackendType.OSS_LIBRARY),
+        backend=BackendInfo(id=backend_id, type=BackendType.OSS_LIBRARY),
         document=Document(text=payload["document_text"] if outputs.text else None, pages=pages),
-        channel_provenance={"text": "native", "blocks": "native"},
+        channel_provenance={
+            "text": "derived" if reader == "dxf" else "native",
+            "blocks": "native",
+        },
     )
     response.add_warning(
         "page_attribution_unavailable",
         "The block container does not identify a physical page. Cite normalized text locations.",
         "blocks",
     )
+    if reader and reader != backend_id:
+        response.add_warning(
+            "delegated_reader",
+            f"The {backend_id} profile read this document with {reader}.",
+            "backend",
+        )
+    for warning in payload.get("warnings", []):
+        response.add_warning(warning["code"], warning["message"], warning.get("field"))
     if outputs.tables == "cells" and any(block.table is not None for block in blocks):
         response.channel_provenance = {
             **(response.channel_provenance or {}),
@@ -87,13 +101,18 @@ def project_unpaginated(payload: dict, outputs: Outputs) -> NormalizedResponse:
             "Headers, footers, and other furniture text are excluded from block evidence.",
             "text",
         )
-    if payload.get("partial"):
+    if payload.get("partial") and not any(
+        w.code == "partial_conversion" for w in response.warnings or []
+    ):
         response.add_warning(
-            "partial_conversion", "Local Docling returned a partial extraction.", "text"
+            "partial_conversion",
+            f"{reader or 'Local Docling'} returned a partial extraction.",
+            "text",
         )
     for channel, requested in [
         ("markdown", outputs.markdown),
         ("typed_fields", outputs.typed_fields),
+        ("table_cells", reader == "dxf" and outputs.tables == "cells"),
     ]:
         if requested:
             response.add_warning(

@@ -140,6 +140,29 @@ def test_extraction_schema_drives_json_typed_fields():
     assert resp.typed_fields["borrower_name"].value == "Jane Doe"
 
 
+def test_qwen_fields_keep_page_provenance_without_fabricating_field_citations():
+    with fitz.open() as document:
+        document.new_page()
+        document.new_page().insert_text((50, 50), "Gross pay: 4400.00")
+        source = base64.b64encode(document.tobytes()).decode()
+    req = _req(
+        document={"bytes_base64": source, "mime_type": "application/pdf"},
+        pages={"ranges": [{"start": 2}]},
+        extraction_schema={
+            "json_schema": {"properties": {"gross_pay": {"type": "string"}}},
+            "citations": True,
+        },
+    )
+    resp = _run(QwenVLAdapter(client=FakeQwenClient(fixture="extract_response")), req)
+    assert resp.backend_raw.payload["pages"][0]["page"] == 2
+    assert all(field.citations is None for field in resp.typed_fields.values())
+    assert {w.field for w in resp.warnings if w.code == "field_citation_unavailable"} == {
+        f"typed_fields.{key}.citations"
+        for key, field in resp.typed_fields.items()
+        if field.value is not None
+    }
+
+
 def test_cold_start_503_maps_to_retryable():
     from openreading.types.errors import RetryableError
 

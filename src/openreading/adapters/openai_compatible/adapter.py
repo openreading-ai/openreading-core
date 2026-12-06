@@ -10,22 +10,28 @@ Flow
 ----
 Both operations are INLINE: `submit()` makes the calls and returns a finished job.
 
-- parse: each selected page becomes one PNG image, rasterized at 150 dpi with `pymupdf`, and one
+- parse: each selected PDF page becomes one PNG image, rasterized at the profile's `pdf_dpi`
+  (default 150) with `pymupdf`, and one
   `POST {base_url}/chat/completions` call. The call carries an `image_url` content part with a
   base64 data URL and a prompt asking for GitHub-flavored Markdown. An image document is sent as
   it is, as a single page.
 - extract: one call carries every selected page image, the caller's instructions, and
   `response_format: {type: json_schema, json_schema: {name, schema}}` when the request has a JSON
   Schema. A request with instructions only sends `{type: json_object}`. The reply's JSON object
-  becomes `typed_fields` after local validation against the supplied schema.
+  becomes `typed_fields`, with schema mismatches reported separately in `schema_check`.
 
-The parse request body holds only `model` and `messages`. Extraction also sends `response_format`.
+The parse request carries `model` and `messages`. Extraction also sends `response_format`.
+Both send `reasoning_effort` only when the operator chooses it for this model.
 Both omit `max_tokens` and `temperature` because some models reject those parameters.
+Both operations preserve each PDF page's display rotation. At resolutions above 150 DPI,
+the adapter lowers the target for individual pages that exceed 32 megapixels.
+Raw results record the effective DPI for each page rendered at a nondefault target.
 
 Channel posture (law PS7: a profile claims only what the protocol carries)
 -------------------------------------------------------------------------
 A channel is one named part of the response, such as text, blocks or confidence. The protocol
-carries generated text and nothing else, so this adapter fills only that.
+carries generated text without source geometry. Requesting field citations produces a
+`field_citation_unavailable` warning for each non-null value returned by this adapter.
 
 - parse fills `markdown` (native, the model's own output) and `text` (derived with
   `openreading.derive.md_to_text`). Pages keep their source page numbers.
@@ -58,8 +64,9 @@ adapter never reads `ctx.runtime` for a destination.
 
 Each usage counter is reported only when every call supplies it. The cost report uses the
 observed total or the sum of both observed counters for each call. Missing totals produce
-`cost_unavailable`. Each chat call checks a 300-second budget while reading the reply.
-An explicit document budget limits when the next page can start and clips its timeout.
+`cost_unavailable`. Each chat call may take the profile's `timeout_s`, 300 seconds by default.
+A local model writing a long JSON reply can need more, so a profile can set `timeout_s: 1800`.
+An explicit document budget replaces that limit with the time remaining across all selected pages.
 If the budget runs out between pages, the response includes the completed pages.
 
 The liveness probe calls `GET {base_url}/models` with the key when configured.
@@ -75,12 +82,15 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 from contextlib import ExitStack
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from openreading.adapters._json_fields import parse_json_object as _parse_json_object
+from openreading.adapters._json_fields import warn_unavailable_citations
 from openreading.adapters.base import BackendAdapter
 from openreading.derive import md_to_text
 from openreading.liveness import probe_http
@@ -125,6 +135,8 @@ X = ChannelGrade.IMPOSSIBLE
 D = ChannelGrade.DERIVABLE
 
 _DEFAULT_DPI = 150
+_DEFAULT_TIMEOUT_S = 300
+_MAX_RENDER_PIXELS = 32_000_000
 _PARSE_PROMPT = (
     "Transcribe this document page into GitHub-flavored Markdown. Keep the reading order, "
     "render tables as Markdown tables, and reply with the Markdown only."
@@ -162,6 +174,9 @@ class ProviderProfile:
     base_url: str
     model: str
     key_env: str | None = None
+    reasoning_effort: str | None = None
+    pdf_dpi: int = _DEFAULT_DPI
+    timeout_s: int = _DEFAULT_TIMEOUT_S
 
 
 class OpenAICompatibleClient(Protocol):
@@ -171,13 +186,16 @@ class OpenAICompatibleClient(Protocol):
 
 
 class _HttpxChatClient:
-    def __init__(self, base_url: str, api_key: str | None, deadline: float | None) -> None:
+    def __init__(
+        self, base_url: str, api_key: str | None, deadline: float | None, timeout_s: int
+    ) -> None:
         from openreading.adapters._http import build_httpx_client
 
         self._deadline = deadline
+        self._timeout_s = timeout_s
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = build_httpx_client(
-            base_url=base_url.rstrip("/"), headers=headers, timeout=300.0
+            base_url=base_url.rstrip("/"), headers=headers, timeout=float(timeout_s)
         )
 
     def close(self) -> None:
@@ -186,7 +204,7 @@ class _HttpxChatClient:
     def chat(self, body: dict[str, Any]) -> dict[str, Any]:
         import httpx
 
-        timeout = _remaining(self._deadline)
+        timeout = _remaining(self._deadline, self._timeout_s)
         call_deadline = monotonic() + timeout
         try:
             with self._http.stream("POST", "/chat/completions", json=body, timeout=timeout) as r:
@@ -310,6 +328,10 @@ def _descriptor(profile: ProviderProfile) -> AdapterDescriptor:
     )
 
     descriptor._profile_base_url = profile.base_url.rstrip("/")
+    if profile.reasoning_effort is not None:
+        descriptor._profile_read_settings["reasoning_effort"] = profile.reasoning_effort
+    if profile.pdf_dpi != _DEFAULT_DPI:
+        descriptor._profile_read_settings["pdf_dpi"] = profile.pdf_dpi
     return descriptor
 
 
@@ -320,14 +342,14 @@ class OpenAICompatibleAdapter(BackendAdapter):
         self,
         profile: ProviderProfile,
         client: OpenAICompatibleClient | None = None,
-        dpi: int = _DEFAULT_DPI,
+        dpi: int | None = None,
         *,
         probe_client: Any | None = None,
     ) -> None:
         self.profile = profile
         self.descriptor = _descriptor(profile)
         self._client = client
-        self._dpi = dpi
+        self._dpi = profile.pdf_dpi if dpi is None else dpi
         self._probe_client = probe_client
 
     def health(self) -> Health:
@@ -355,7 +377,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 f"{self.profile.name} needs {self.profile.key_env}",
                 backend_code="no_credentials",
             )
-        client = _HttpxChatClient(self.profile.base_url, api_key, deadline)
+        client = _HttpxChatClient(self.profile.base_url, api_key, deadline, self.profile.timeout_s)
         stack.callback(client.close)
         return client
 
@@ -405,7 +427,8 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 else "parse"
             )
             try:
-                images = self._render(req, deadline)
+                renders: list[dict[str, Any]] = []
+                images = self._render(req, deadline, renders)
             except (RetryableError, TerminalError):
                 raise
             except Exception as e:  # noqa: BLE001
@@ -413,13 +436,15 @@ class OpenAICompatibleAdapter(BackendAdapter):
 
             calls: list[tuple[int | None, dict[str, Any]]]
             if mode == "extract":
-                calls = [(None, self._extract_body(req, [url for url, _ in images]))]
+                calls = [(None, self._extract_body(req, images))]
             else:
                 calls = [(page, self._parse_body(url)) for url, page in images]
 
             pages: list[dict[str, Any]] = []
             totals: dict[str, int] | None = None
             for page, body in calls:
+                if self.profile.reasoning_effort is not None:
+                    body["reasoning_effort"] = self.profile.reasoning_effort
                 try:
                     _remaining(deadline)
                     reply = client.chat(body)
@@ -456,6 +481,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 "page_count": len(images),
                 "pages": pages,
                 "usage": totals or {},
+                **({"pdf_render": renders} if renders else {}),
             },
             media_type="application/json",
             encoding="json",
@@ -497,7 +523,9 @@ class OpenAICompatibleAdapter(BackendAdapter):
             ],
         }
 
-    def _extract_body(self, req: OpenReadingRequest, image_urls: list[str]) -> dict[str, Any]:
+    def _extract_body(
+        self, req: OpenReadingRequest, images: list[tuple[str, int]]
+    ) -> dict[str, Any]:
         es = req.extraction_schema
         instructions = (es.instructions if es else None) or ""
         schema = es.json_schema if es else None
@@ -508,7 +536,12 @@ class OpenAICompatibleAdapter(BackendAdapter):
             else {"type": "json_object"}
         )
         content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-        content += [{"type": "image_url", "image_url": {"url": u}} for u in image_urls]
+        for url, source_page in images:
+            # A subset's first image can be page 47 in the source. Preserve that distinction
+            # when an extraction asks for the page of a field or a repeated row.
+            if len(images) > 1 or source_page != 1:
+                content.append({"type": "text", "text": f"Source page {source_page}"})
+            content.append({"type": "image_url", "image_url": {"url": url}})
         return {
             "model": self.profile.model,
             "messages": [{"role": "user", "content": content}],
@@ -521,7 +554,12 @@ class OpenAICompatibleAdapter(BackendAdapter):
         msg = f"{context}: {e}" if context else str(e)
         return TerminalError(msg, backend_code=type(e).__name__)
 
-    def _render(self, req: OpenReadingRequest, deadline: float | None) -> list[tuple[str, int]]:
+    def _render(
+        self,
+        req: OpenReadingRequest,
+        deadline: float | None,
+        renders: list[dict[str, Any]],
+    ) -> list[tuple[str, int]]:
         """Each tuple is (data_url, source_page). `source_page` is the 1-based page number in
         the source document, kept under page subsetting so pages are never renumbered."""
         d = req.document
@@ -536,7 +574,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
             )
         mime = (d.mime_type or "").lower()
         if mime == "application/pdf" or data[:5] == b"%PDF-":
-            return self._rasterize(data, req, deadline)
+            return self._rasterize(data, req, deadline, renders)
         if mime in _IMAGE_MIME:
             _selected(1, req)
             return [(_data_url(data, "image/jpeg" if mime == "image/jpg" else mime), 1)]
@@ -546,7 +584,11 @@ class OpenAICompatibleAdapter(BackendAdapter):
         )
 
     def _rasterize(
-        self, data: bytes, req: OpenReadingRequest, deadline: float | None
+        self,
+        data: bytes,
+        req: OpenReadingRequest,
+        deadline: float | None,
+        renders: list[dict[str, Any]],
     ) -> list[tuple[str, int]]:
         try:
             import pymupdf
@@ -560,7 +602,14 @@ class OpenAICompatibleAdapter(BackendAdapter):
             out = []
             for index in _selected(doc.page_count, req):
                 _remaining(deadline)
-                png = doc[index].get_pixmap(dpi=self._dpi).tobytes("png")
+                page = doc[index]
+                dpi = _render_dpi(page, self._dpi)
+                if self._dpi != _DEFAULT_DPI:
+                    render = {"page": index + 1, "dpi": dpi}
+                    if dpi != self._dpi:
+                        render["requested_dpi"] = self._dpi
+                    renders.append(render)
+                png = page.get_pixmap(dpi=dpi).tobytes("png")
                 out.append((_data_url(png, "image/png"), index + 1))
             return out
         finally:
@@ -599,7 +648,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
                     ),
                 )
             else:
-                typed_fields = {k: TypedField(value=v) for k, v in parsed.items()}
+                typed_fields = {key: TypedField(value=value) for key, value in parsed.items()}
         else:
             for c in calls:
                 md = c["content"]
@@ -652,6 +701,17 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 "status",
             )
         self._warn_unavailable(resp, mode, outputs)
+        reduced = [r for r in data.get("pdf_render", []) if "requested_dpi" in r]
+        if reduced:
+            page_resolutions = ", ".join(f"page {r['page']} at {r['dpi']} DPI" for r in reduced)
+            resp.add_warning(
+                "pdf_render_dpi_reduced",
+                f"The {reduced[0]['requested_dpi']} DPI target exceeded the 32-megapixel limit. "
+                f"Rendered {page_resolutions}. Check fine detail against the source.",
+                "document",
+            )
+        if slim_req.extraction_schema and slim_req.extraction_schema.citations:
+            warn_unavailable_citations(resp)
         if outputs.include_backend_raw:
             resp.backend_raw = BackendRaw(
                 encoding="json",
@@ -690,13 +750,48 @@ class OpenAICompatibleAdapter(BackendAdapter):
         return CostReport(native_unit="token", native_quantity=float(total))
 
 
-def _remaining(deadline: float | None) -> float:
+def _render_dpi(page: Any, target: int) -> int:
+    """Use the largest supported integer resolution that fits the high-resolution raster budget."""
+    if target <= _DEFAULT_DPI:
+        return target
+
+    import pymupdf
+
+    rect = page.rect
+
+    def fits(dpi: int) -> bool:
+        # MuPDF rounds the scaled edges outwards. Fractional edges can add an entire pixel row.
+        scale = dpi / 72
+        bounds = rect * pymupdf.Matrix(scale, scale)
+        width = math.ceil(bounds.x1) - math.floor(bounds.x0)
+        height = math.ceil(bounds.y1) - math.floor(bounds.y0)
+        return width * height <= _MAX_RENDER_PIXELS
+
+    if fits(target):
+        return target
+    low, high = 72, target - 1
+    if not fits(low):
+        raise TerminalError(
+            f"Source page {page.number + 1} exceeds 32 megapixels even at the minimum "
+            f"resolution of 72 DPI (requested {target} DPI).",
+            backend_code="render_limit",
+        )
+    while low < high:
+        mid = (low + high + 1) // 2
+        if fits(mid):
+            low = mid
+        else:
+            high = mid - 1
+    return low
+
+
+def _remaining(deadline: float | None, default: int = _DEFAULT_TIMEOUT_S) -> float:
     if deadline is None:
-        return 300.0
+        return float(default)
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise RetryableError("The request deadline expired.", backend_code="timeout")
-    return min(300.0, remaining)
+    return remaining
 
 
 def _token_counts(usage: Any) -> dict[str, int]:
@@ -735,16 +830,3 @@ def _selected(n: int, req: OpenReadingRequest) -> list[int]:
         )
     idx = idx or list(range(n))
     return sorted(set(idx[: req.pages.max_pages] if req.pages.max_pages else idx))
-
-
-def _parse_json_object(content: str) -> dict[str, Any] | None:
-    """The reply as a JSON object, tolerating a Markdown code fence around it. None when the
-    model answered with something else, which normalize reports as PARTIAL."""
-    raw = content.strip()
-    if raw.startswith("```"):
-        raw = raw.strip("`").split("\n", 1)[-1].rsplit("```", 1)[0]
-    try:
-        obj = json.loads(raw)
-    except json.JSONDecodeError:
-        return None
-    return obj if isinstance(obj, dict) else None

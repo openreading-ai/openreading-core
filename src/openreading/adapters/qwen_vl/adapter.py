@@ -8,6 +8,23 @@ Doc parsing is a trained skill: the 'qwenvl html' prompt emits layout-aware HTML
 `<div class="text|table|image|title" data-bbox="x0 y0 x1 y1">…</div>` (verbatim from the repo
 cookbook), which we parse into blocks with bbox; 'qwenvl markdown' emits markdown; an
 extraction_schema drives a JSON-extraction prompt → typed_fields. Qwen3-VL weights are Apache-2.0.
+
+Schema extraction sends the selected page images together, labeled with their physical page numbers.
+One document-level reply can preserve table rows across pages. The built-in adapter accepts up to
+eight images per extraction by default.
+Larger selections fail before rendering. Use pages.ranges or pages.max_pages to select a subset.
+The model returns values without field locations. Requested citations receive a warning for each
+non-null field. With older single-image clients, a field retains the value supplied by one page
+when other pages return null. Two non-null replies for one field produce a partial result.
+
+Environment variables
+---------------------
+`QWEN_VL_ENDPOINT` is the required OpenAI-compatible base URL, for example
+`http://localhost:8000/v1`. An unset address leaves the built-in HTTP client unconfigured.
+`QWEN_VL_MODEL` selects the served model and defaults to `Qwen/Qwen3-VL-8B-Instruct`.
+`QWEN_VL_API_KEY` supplies an optional bearer token when your endpoint requires authentication.
+`QWEN_VL_MAX_IMAGES_PER_REQUEST` sets the image limit for document-level schema extraction.
+It accepts a positive integer and defaults to eight.
 """
 
 from __future__ import annotations
@@ -16,8 +33,9 @@ import base64
 import html as _htmllib
 import json
 from html.parser import HTMLParser
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
+from openreading.adapters._json_fields import parse_json_object, warn_unavailable_citations
 from openreading.adapters.base import BackendAdapter
 from openreading.derive import (
     escape_md,
@@ -65,6 +83,7 @@ from openreading.types.response import (
     Document,
     NormalizedResponse,
     Page,
+    ResponseError,
     Status,
 )
 from openreading.types.runtime import Health, RawResult, RunContext
@@ -74,6 +93,7 @@ N = ChannelGrade.NATIVE
 D = ChannelGrade.DERIVABLE
 
 _DEFAULT_DPI = 150
+_DEFAULT_MAX_IMAGES = 8
 _HTML_PROMPT = "QwenVL HTML"
 _MD_PROMPT = "QwenVL Markdown"
 _DIV_CLASS_MAP = {
@@ -125,6 +145,13 @@ class QwenVLClient(Protocol):
     def chat(self, image_data_url: str, prompt: str, model: str) -> tuple[str, str | None]: ...
 
 
+@runtime_checkable
+class _DocumentClient(Protocol):
+    def chat_pages(
+        self, pages: list[tuple[int, str]], prompt: str, model: str
+    ) -> tuple[str, str | None]: ...
+
+
 class _HttpxQwenClient:  # pragma: no cover - real endpoint path
     def __init__(self, endpoint: str, api_key: str | None = None) -> None:
         from openreading.adapters._http import build_httpx_client
@@ -135,15 +162,26 @@ class _HttpxQwenClient:  # pragma: no cover - real endpoint path
         )
 
     def chat(self, image_data_url: str, prompt: str, model: str) -> tuple[str, str | None]:
+        return self._chat(
+            [{"type": "image_url", "image_url": {"url": image_data_url}}], prompt, model
+        )
+
+    def chat_pages(
+        self, pages: list[tuple[int, str]], prompt: str, model: str
+    ) -> tuple[str, str | None]:
+        parts: list[dict[str, Any]] = []
+        for number, url in pages:
+            parts.append({"type": "text", "text": f"Source page {number}"})
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+        return self._chat(parts, prompt, model)
+
+    def _chat(self, parts: list[dict[str, Any]], prompt: str, model: str) -> tuple[str, str | None]:
         body = {
             "model": model,
             "messages": [
                 {
                     "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": image_data_url}},
-                        {"type": "text", "text": prompt},
-                    ],
+                    "content": [*parts, {"type": "text", "text": prompt}],
                 }
             ],
             "max_tokens": 8192,
@@ -185,6 +223,7 @@ def _descriptor() -> AdapterDescriptor:
             languages=["en", "zh", "and 30+ (Qwen3-VL)"],
             page_range_selection=True,
             input_formats=["png", "jpg", "pdf (rasterized)"],
+            max_pages_per_request="Schema extraction: 8 images by default, configurable per endpoint.",
         ),
         runtime=RuntimeProfile(
             offline_capable=True,
@@ -233,6 +272,12 @@ def _descriptor() -> AdapterDescriptor:
                 env=["QWEN_VL_ENDPOINT"],
                 example="http://localhost:8000/v1",
                 description="OpenAI-compatible endpoint (vLLM/Ollama/SGLang); no data leaves your infra.",
+            ),
+            ConfigField(
+                key="max_images_per_request",
+                env=["QWEN_VL_MAX_IMAGES_PER_REQUEST"],
+                example="8",
+                description="Maximum images sent together for document-level schema extraction.",
             ),
             ConfigField(
                 key="model",
@@ -435,36 +480,56 @@ class QwenVLAdapter(BackendAdapter):
             )
         )
         prompt = self._prompt_for(mode, req)
+        document_client = (
+            client if mode == "extract" and isinstance(client, _DocumentClient) else None
+        )
+        image_limit = self._image_limit(runtime) if document_client is not None else None
         try:
-            images = self._render(req)
+            images = self._render(req, image_limit)
         except (RetryableError, TerminalError):
             raise
         except Exception as e:  # noqa: BLE001
             raise self._map_error(e, "rasterization failed") from e
 
-        pages = []
-        for data_url, w, h, src_page in images:
-            try:
-                content, finish_reason = client.chat(data_url, prompt, model)
-            except (RetryableError, TerminalError):
-                raise
-            except Exception as e:  # noqa: BLE001
-                raise self._map_error(e) from e
-            pages.append(
-                {
-                    "page": src_page,  # SOURCE-document page number, preserved under subsetting (C9)
-                    "content": content,
-                    "finish_reason": finish_reason,
-                    "width_px": w,
-                    "height_px": h,
-                }
-            )
+        pages: list[dict[str, Any]] = []
+        # Existing injected clients can implement the original single-image chat interface.
+        try:
+            if document_client is not None:
+                selected = [(number, url) for url, _, _, number in images]
+                content, finish_reason = document_client.chat_pages(selected, prompt, model)
+                pages.append(
+                    {
+                        "source_pages": [number for number, _ in selected],
+                        "content": content,
+                        "finish_reason": finish_reason,
+                    }
+                )
+            else:
+                for data_url, w, h, src_page in images:
+                    page_prompt = (
+                        f"Source page {src_page}\n{prompt}" if mode == "extract" else prompt
+                    )
+                    content, finish_reason = client.chat(data_url, page_prompt, model)
+                    pages.append(
+                        {
+                            "page": src_page,  # Preserve SOURCE-document numbers under subsetting (C9).
+                            "content": content,
+                            "finish_reason": finish_reason,
+                            "width_px": w,
+                            "height_px": h,
+                        }
+                    )
+        except (RetryableError, TerminalError):
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise self._map_error(e) from e
 
         job = self.new_job(
             WaitMode.INLINE, state=JobState.SUCCEEDED, idempotency_key=ctx.idempotency_key
         )
+        payload = {"mode": mode, "model": model, "pages": pages, "page_count": len(images)}
         job.raw = RawResult(
-            payload={"mode": mode, "model": model, "pages": pages},
+            payload=payload,
             media_type="application/json",
             encoding="json",
             object_class="chat.completions",
@@ -494,7 +559,23 @@ class QwenVLAdapter(BackendAdapter):
             return f"{instr}Extract the fields described by this JSON schema and reply with ONLY valid JSON:\n{schema}"
         return _MD_PROMPT if mode == "markdown" else _HTML_PROMPT
 
-    def _render(self, req: OpenReadingRequest) -> list[tuple[str, int, int, int]]:
+    @staticmethod
+    def _image_limit(runtime: dict) -> int:
+        raw = runtime.get("max_images_per_request", _DEFAULT_MAX_IMAGES)
+        try:
+            limit = int(str(raw))
+        except ValueError:
+            limit = 0
+        if limit < 1:
+            raise TerminalError(
+                "QWEN_VL_MAX_IMAGES_PER_REQUEST requires a positive integer.",
+                backend_code="invalid_config",
+            )
+        return limit
+
+    def _render(
+        self, req: OpenReadingRequest, image_limit: int | None
+    ) -> list[tuple[str, int, int, int]]:
         """Each tuple is (data_url, width_px, height_px, source_page). `source_page` is the
         1-based SOURCE-document page number — preserved so page subsetting never renumbers to
         1..k (C9)."""
@@ -513,20 +594,33 @@ class QwenVLAdapter(BackendAdapter):
 
             from PIL import Image
 
+            self._selected(1, req)
             img = Image.open(BytesIO(data))
             return [(self._data_url(data, d.mime_type or "image/png"), img.width, img.height, 1)]
 
         # `pymupdf`, not the `fitz` alias, which prints a deprecation warning to stdout.
         import pymupdf as fitz
 
-        doc = fitz.open(stream=data, filetype="pdf")
-        pages = self._selected(doc.page_count, req)
         out = []
-        for pno in pages:  # pno is a 0-based page index
-            pix = doc[pno].get_pixmap(dpi=self._dpi)
-            png = pix.tobytes("png")
-            out.append((self._data_url(png, "image/png"), pix.width, pix.height, pno + 1))
-        doc.close()
+        with fitz.open(stream=data, filetype="pdf") as doc:
+            indices = self._selected(doc.page_count, req)
+            if image_limit is not None and len(indices) > image_limit:
+                raise TerminalError(
+                    f"Qwen-VL extraction selected {len(indices)} images, exceeding the configured "
+                    f"limit of {image_limit}. Select a subset with pages.ranges or pages.max_pages.",
+                    backend_code="doc_too_large",
+                )
+            for index in indices:
+                page = doc[index]
+                pix = page.get_pixmap(dpi=self._dpi)
+                out.append(
+                    (
+                        self._data_url(pix.tobytes("png"), "image/png"),
+                        pix.width,
+                        pix.height,
+                        index + 1,
+                    )
+                )
         return out
 
     def _selected(self, n: int, req: OpenReadingRequest) -> list[int]:
@@ -538,8 +632,12 @@ class QwenVLAdapter(BackendAdapter):
             # unbounded, the document's page count is not.
             end = min(rng.end or rng.start, n)
             idx += [p - 1 for p in range(rng.start, end + 1)]
+        if req.pages.ranges and not idx:
+            raise TerminalError(
+                "The page selection matches no page.", backend_code="unsupported_input"
+            )
         idx = idx or list(range(n))
-        return sorted(set(idx[: req.pages.max_pages] if req.pages.max_pages else idx))
+        return sorted(set(idx[: req.pages.max_pages]))
 
     def _data_url(self, data: bytes, mime: str) -> str:
         return f"data:{mime};base64,{base64.b64encode(data).decode()}"
@@ -551,15 +649,15 @@ class QwenVLAdapter(BackendAdapter):
         data: dict[str, Any] = job.raw.payload if job.raw else {}
         mode = data.get("mode", "html")
         outputs = slim_req.outputs or Outputs()
-        pages, text_parts, md_parts, typed_fields = [], [], [], {}
+        pages, text_parts, md_parts = [], [], []
+        typed_fields, error = None, None
+        if mode == "extract":
+            typed_fields, error = self._extract_fields(data.get("pages", []))
 
-        for pr in data.get("pages", []):
+        # A document-level field map does not contribute generated JSON to the text channel.
+        for pr in [] if mode == "extract" else data.get("pages", []):
             content = pr["content"]
-            if mode == "extract":
-                # P0: the fenced JSON blob is NOT the text channel — typed_fields already carries
-                # the extraction. Appending it would put `{...}`/```json into document.text.
-                typed_fields.update(self._parse_extract(content))
-            elif mode == "markdown":
+            if mode == "markdown":
                 # P0/C1: the model emits GFM (native markdown); the text channel is its PLAIN
                 # projection via derive.md_to_text — raw markup must never land in `text`.
                 ptext = md_to_text(content)
@@ -597,7 +695,10 @@ class QwenVLAdapter(BackendAdapter):
             (pr.get("finish_reason") or "").lower() == "length" for pr in data.get("pages", [])
         )
         resp = NormalizedResponse(
-            status=Status(state=ResponseState.PARTIAL if truncated else ResponseState.SUCCEEDED),
+            status=Status(
+                state=ResponseState.PARTIAL if truncated or error else ResponseState.SUCCEEDED,
+                error=error,
+            ),
             backend=BackendInfo(
                 id="qwen-vl",
                 type=BackendType.SELF_HOSTED_MODEL,
@@ -611,12 +712,14 @@ class QwenVLAdapter(BackendAdapter):
                 markdown=("\n\n".join(m for m in md_parts if m) or None)
                 if (outputs.markdown and mode != "extract")
                 else None,
-                page_count=len(data.get("pages", [])),
+                page_count=data.get("page_count", len(data.get("pages", []))),
                 pages=pages or None,
             ),
             typed_fields=typed_fields or None,
         )
         resp.channel_provenance = _PROVENANCE.get(mode)
+        if slim_req.extraction_schema and slim_req.extraction_schema.citations:
+            warn_unavailable_citations(resp)
         if truncated:
             resp.add_warning(
                 "output_truncated",
@@ -640,15 +743,39 @@ class QwenVLAdapter(BackendAdapter):
             )
         return resp
 
-    def _parse_extract(self, content: str) -> dict[str, TypedField]:
-        raw = content.strip()
-        if raw.startswith("```"):
-            raw = raw.strip("`").split("\n", 1)[-1].rsplit("```", 1)[0]
-        try:
-            obj = json.loads(raw)
-        except json.JSONDecodeError:
-            return {}
-        return {k: TypedField(value=v) for k, v in obj.items()} if isinstance(obj, dict) else {}
+    @staticmethod
+    def _extract_fields(
+        replies: list[dict],
+    ) -> tuple[dict[str, TypedField] | None, ResponseError | None]:
+        values: dict[str, Any] = {}
+        repeated: set[str] = set()
+        for reply in replies:
+            fields = (
+                parse_json_object(reply["content"])
+                if isinstance(reply.get("content"), str)
+                else None
+            )
+            if fields is None:
+                return None, ResponseError(
+                    code="backend_validation", message="The extraction reply must be a JSON object."
+                )
+            # Older jobs and single-image clients can return one object per page. Overlapping
+            # keys cannot establish whether the pages continue a row, repeat it, or disagree.
+            for key, value in fields.items():
+                if values.get(key) is None:
+                    values[key] = value
+                elif value is not None:
+                    repeated.add(key)
+        error = None
+        if repeated:
+            error = ResponseError(
+                code="backend_validation",
+                message=f"Separate page replies repeated these fields: {', '.join(sorted(repeated))}. "
+                "Their document-level relationship is unknown.",
+            )
+        return {
+            key: TypedField(value=value) for key, value in values.items() if key not in repeated
+        }, error
 
     def _parse_html(self, content: str, w: int, h: int, page: int):
         parser = _QwenHTMLParser()
@@ -718,5 +845,6 @@ class QwenVLAdapter(BackendAdapter):
         )
 
     def report_cost(self, job: Job) -> CostReport:
-        pages = len((job.raw.payload or {}).get("pages", [])) if job.raw else 0
+        data = (job.raw.payload or {}) if job.raw else {}
+        pages = data.get("page_count", len(data.get("pages", [])))
         return infra_only("gpu_second", float(pages))

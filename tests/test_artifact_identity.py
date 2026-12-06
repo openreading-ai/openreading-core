@@ -138,6 +138,19 @@ def test_fingerprint_tracks_extraction_dependencies_not_cli_or_other_adapters(tm
         path.write_text(old)
 
 
+def test_docling_fingerprint_includes_the_cad_parser(tmp_path):
+    package = tmp_path / "openreading"
+    for name in ("docling_local", "pymupdf", "dxf"):
+        adapter = package / "adapters" / name
+        adapter.mkdir(parents=True)
+        (adapter / "__init__.py").touch()
+    before = service._source_tree_hash(package, "docling_local")
+    pdf = service._source_tree_hash(package)
+    (package / "adapters/dxf/entities.py").write_text("READER = 2\n")
+    assert service._source_tree_hash(package, "docling_local") != before
+    assert service._source_tree_hash(package) == pdf
+
+
 def test_packaged_identity_preserves_explicit_build_provenance(tmp_path, monkeypatch):
     from openreading.artifacts.models import EngineIdentity
 

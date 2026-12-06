@@ -38,6 +38,7 @@ from openreading.adapters.base import BackendAdapter
 from openreading.adapters.chunkr import ChunkrAdapter
 from openreading.adapters.docling import DoclingAdapter
 from openreading.adapters.docling_local import DoclingLocalAdapter
+from openreading.adapters.dxf import DXFAdapter
 from openreading.adapters.google_document_ai import GoogleDocumentAIAdapter
 from openreading.adapters.google_gemini import GoogleGeminiAdapter
 from openreading.adapters.liteparse import LiteParseAdapter
@@ -80,6 +81,7 @@ BUILTIN_ADAPTERS: dict[str, Callable[[], BackendAdapter]] = {
     "nuextract": NuExtractAdapter,
     "open-ocr": OpenOCRAdapter,
     "mistral-ocr": MistralOCRAdapter,
+    "dxf": DXFAdapter,
 }
 
 
@@ -104,6 +106,9 @@ def build_profiles(providers: Mapping[str, Mapping[str, Any]] | None) -> dict[st
             base_url=p["base_url"],
             model=p["model"],
             key_env=p.get("key_env"),
+            reasoning_effort=p.get("reasoning_effort"),
+            pdf_dpi=p.get("pdf_dpi", 150),
+            timeout_s=p.get("timeout_s", 300),
         )
         for name, p in validated.items()
     }

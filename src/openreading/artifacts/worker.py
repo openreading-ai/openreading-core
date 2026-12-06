@@ -81,6 +81,7 @@ def extract(job: dict, *, client=None, progress=None, page_progress=None) -> dic
         from openreading.adapters.docling_local.client import LocalDoclingClient
         from openreading.adapters.docling_local.config import LocalDoclingConfig
         from openreading.adapters.docling_local.projection import project_document
+        from openreading.adapters.dxf.entities import DXFReadError, UnsupportedDWGError
         from openreading.types.request import Outputs
 
         configuration = LocalDoclingConfig.from_wire(job["docling"])
@@ -89,7 +90,12 @@ def extract(job: dict, *, client=None, progress=None, page_progress=None) -> dic
         if client is None:
             client = LocalDoclingClient(configuration)
         if page_progress is None or page_count is None:
-            raw = client.convert_path(source)
+            try:
+                raw = client.convert_path(source)
+            except UnsupportedDWGError:
+                raise ArtifactError("unsupported_format") from None
+            except DXFReadError:
+                raise ArtifactError("parse_failed") from None
         else:
             assembled = set()
             last_count, last_time = -1, 0.0

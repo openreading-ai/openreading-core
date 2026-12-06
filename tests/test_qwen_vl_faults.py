@@ -14,6 +14,7 @@ import pytest
 from PIL import Image, UnidentifiedImageError
 
 from openreading.adapters.qwen_vl import QwenVLAdapter
+from openreading.router import finalize
 from openreading.types import BlockType
 from openreading.types.errors import RetryableError, TerminalError
 from openreading.types.request import OpenReadingRequest
@@ -166,6 +167,111 @@ def test_unparseable_extraction_json_yields_no_typed_fields():
     req = _req(extraction_schema={"json_schema": {"type": "object", "properties": {"a": {}}}})
     resp = _run(QwenVLAdapter(client=_ContentClient("I could not read the document.")), req)
     assert resp.typed_fields is None  # nothing invented from a non-JSON completion
+    assert resp.status.state.value == "partial"
+    assert resp.status.error.code == "backend_validation"
+
+
+def test_schema_check_keeps_an_invalid_field_and_warns_when_its_citation_is_unavailable():
+    with fitz.open() as document:
+        document.new_page().insert_text((50, 50), "Count: pending")
+        pdf = base64.b64encode(document.tobytes()).decode()
+    req = _req(
+        document={"bytes_base64": pdf, "mime_type": "application/pdf"},
+        extraction_schema={
+            "json_schema": {
+                "properties": {"count": {"type": "integer"}, "serial": {"type": "string"}},
+                "required": ["count", "serial"],
+            },
+            "citations": True,
+        },
+    )
+    adapter = QwenVLAdapter(client=_ContentClient('{"count": "pending"}'))
+    ctx = RunContext()
+    resp = finalize.finalize_response(adapter, finalize.submit(adapter, req, ctx), ctx, req)
+    assert resp.status.state.value == "succeeded"
+    assert resp.status.error is None
+    assert resp.schema_check.valid is False
+    assert {f.path: f.status for f in resp.schema_check.fields} == {
+        "count": "invalid",
+        "serial": "missing",
+    }
+    count = resp.typed_fields["count"]
+    assert count.value == "pending"
+    assert count.citations is None
+    assert any(
+        w.code == "field_citation_unavailable" and w.field == "typed_fields.count.citations"
+        for w in resp.warnings
+    )
+
+
+def test_repeated_json_key_is_a_partial_extraction():
+    req = _req(extraction_schema={"json_schema": {"type": "object"}})
+    reply = '{"items":{"rows":[{"id":"A"}],"rows":[{"id":"B"}]}}'
+    resp = _run(QwenVLAdapter(client=_ContentClient(reply)), req)
+    assert resp.typed_fields is None
+    assert resp.status.error.code == "backend_validation"
+
+
+def test_old_single_image_client_reports_overlapping_fields_across_pages():
+    class PageClient:
+        def __init__(self):
+            self.rows = iter(
+                [
+                    '{"items":[{"id":"A"}],"currency":"USD"}',
+                    '{"items":[{"id":"B"}],"qty":20}',
+                    '{"items":[{"id":"C"}]}',
+                ]
+            )
+
+        def chat(self, image_data_url, prompt, model):
+            return next(self.rows), "stop"
+
+    req = _req(
+        document={"bytes_base64": _pdf(3), "mime_type": "application/pdf"},
+        extraction_schema={"json_schema": {"type": "object"}},
+        outputs={"include_backend_raw": True},
+    )
+    resp = _run(QwenVLAdapter(client=PageClient()), req)
+    assert resp.status.state.value == "partial"
+    assert {key: field.value for key, field in resp.typed_fields.items()} == {
+        "currency": "USD",
+        "qty": 20,
+    }
+    assert "items" in resp.status.error.message
+    assert [page["page"] for page in resp.backend_raw.payload["pages"]] == [1, 2, 3]
+
+
+def test_single_image_client_preserves_a_value_found_on_only_one_page():
+    replies = iter(
+        [
+            '{"count":0,"approved":null,"missing":null}',
+            '{"count":null,"approved":false,"missing":null}',
+        ]
+    )
+
+    class PageClient:
+        def chat(self, image_data_url, prompt, model):
+            return next(replies), "stop"
+
+    req = _req(
+        document={"bytes_base64": _pdf(2), "mime_type": "application/pdf"},
+        extraction_schema={"json_schema": {"type": "object"}},
+    )
+    resp = _run(QwenVLAdapter(client=PageClient()), req)
+    assert resp.status.state.value == "succeeded"
+    assert {key: field.value for key, field in resp.typed_fields.items()} == {
+        "count": 0,
+        "approved": False,
+        "missing": None,
+    }
+
+
+def test_out_of_range_extraction_sends_no_pages():
+    client = _ContentClient()
+    req = _req(pages={"ranges": [{"start": 2}]}, extraction_schema={"instructions": "Read IDs."})
+    with pytest.raises(TerminalError, match="matches no page"):
+        QwenVLAdapter(client=client).submit(req, RunContext())
+    assert not client.calls
 
 
 def test_json_array_extraction_yields_no_typed_fields():

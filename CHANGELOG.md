@@ -64,6 +64,29 @@
 
 ## Unreleased domain extraction
 
+- Strategy config v0.6 adds `pdf_dpi` (72–600) and `reasoning_effort` to chat-completions
+  provider profiles. Pages follow the PDF's display rotation. The defaults are 150 DPI and the
+  endpoint's reasoning setting. Above 150 DPI, oversized pages use the highest resolution that
+  fits 32 megapixels. A warning identifies each reduction.
+- Provider profiles accept `timeout_s` (1–86400), the seconds one chat call may take, default 300.
+  A slow local model writing a long JSON reply can now finish, and benchmarks and strategies use
+  the profile's limit. An explicit `parse --deadline` or `deadline_ms` now replaces the limit,
+  where before it could only shorten it.
+- The built-in `qwen-vl` reader accepts up to eight selected page images together for
+  document-level extraction by default. Set `QWEN_VL_MAX_IMAGES_PER_REQUEST` for your endpoint.
+  An oversized selection fails before rendering. Legacy single-image clients keep a value when
+  other pages return null. Multiple non-null replies for one field produce a partial result that
+  keeps the unambiguous fields.
+- Both chat adapters label extraction images with their original page numbers and reject replies
+  with duplicate JSON keys. Requested field citations carry a warning when the chat response
+  supplies no verified location for a non-null value.
+- The local `dxf` reader decodes verified machining symbols in GDT, AMGDT and AIGDT fonts.
+  Unrecognized symbols preserve the original annotation and produce a partial conversion.
+  Block arrays share the drawing's traversal limit. Requests for table cells receive a warning.
+- `compare --all-ready` reports terminal backend failures on stderr and compares the responses
+  from the remaining readers. A comparison requires at least two responses. Explicit
+  `--backends` selection still stops at the first failure.
+
 - Add `parse --schema FILE`, which sends a JSON Schema file as `extraction_schema.json_schema`.
   The CLI could previously send extraction instructions only. A malformed schema exits 2 before any backend runs.
 - Add the `row_prf` eval dimension for `expected.typed_rows`, scoring the rows of repeated typed fields.
@@ -713,6 +736,9 @@ and `tests/test_schema_evolution.py` pins every released file byte for byte.
 **`openreading --version`.** It prints the installed package number and exits 0.
 
 ### Fixed
+
+- The `fields_required` strategy predicate and its Plain `missing` spelling flag empty arrays and objects.
+  A strategy requiring `line_items` can call its next configured backend when extraction returns `[]`.
 
 - HTTP validation errors omit document password values, including incorrectly supplied numeric values.
 

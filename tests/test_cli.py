@@ -974,7 +974,14 @@ def test_backends_check_all_probes_only_backends_that_declare_a_probe(capsys, mo
 
     monkeypatch.setattr(app_mod, "check_liveness", _fake)
     assert main(["backends", "--check", "all"]) == 0
-    assert sorted(seen) == ["anthropic-claude", "docling", "pymupdf", "qwen-vl", "tesseract"]
+    assert sorted(seen) == [
+        "anthropic-claude",
+        "docling",
+        "dxf",
+        "pymupdf",
+        "qwen-vl",
+        "tesseract",
+    ]
 
 
 def test_backends_check_unknown_backend_exits_3_with_a_clean_message(capsys):

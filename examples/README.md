@@ -143,18 +143,17 @@ extraction. Run `openreading schema list` to see the bank.
 
 All four are synthetic, and every name, number and amount in them is invented. The first three
 come from the OpenReading lab's document generator, version 0.2.0, with seed 20261116 and the
-cases `rfq_letter_0000`, `dwg_asme_0000` and `cta_short_0000`. The generator's own truth record
-for each case is the expected record, so it is exact by construction. The records sit beside the
-files as `bank/<name>.expected.json`.
+cases `rfq_letter_0000`, `dwg_asme_0000` and `cta_short_0000`. Their expected records sit
+beside the documents as `bank/<name>.expected.json`. The drawing and agreement use the
+generator's original expected records.
 
 The January statement did not come from that generator, so its two records are written by hand:
 `bank/john_smith_1000_2026_01.bank_statement.expected.json` and
 `bank/john_smith_1000_2026_01.generic.expected.json`. The first confirms the statement carries
 every property the `bank_statement` schema requires.
 
-The RFQ record's `response_due` ends in `Z`, which the PDF does not print. The `date-time` format
-that the schema asserts requires a time zone, so the record carries one and a reader of the
-document infers it.
+The RFQ letter specifies noon in Boise (UTC-06:00) for its June 11, 2025 deadline.
+Its expected record expresses the same instant in UTC as `2025-06-11T18:00:00Z`.
 
 ## Running them
 

@@ -213,8 +213,9 @@ bindable by construction (it fires on absence).
   `fields:` sub-key so the form never collides with the generic `{value, on_missing}` wrapper;
   fields without a numeric confidence are skipped and the observed value is the `{name: conf}`
   map. Emitters: textract forms/queries, azure prebuilt models, reducto extract.
-- `fields_required: [name, {name, aliases: []}]` — fires when a named field (or every alias) is
-  **missing or empty** (`None` or blank); the observed value is the list of missing names.
+- `fields_required: [name, {name, aliases: []}]` reports each required name whose field and
+  aliases are all missing or empty. Null values, blank strings, empty arrays and empty objects
+  count as missing. For example, both `0` and `false` satisfy the requirement for a field value.
   Absence is a first-class trigger evaluable on every backend — no emitter needed (A2I's
   `MissingImportantFormKey` + `ImportantFormKeyAliases`: key names vary across templates).
 - `doc_type_confidence_below: F` — `document.doc_type.confidence`; backends emitting
@@ -746,8 +747,12 @@ def _numeric_conf(entry: Any) -> float | None:
 def _field_present(entry: Any) -> bool:
     if not isinstance(entry, dict):
         return False
-    v = entry.get("value")
-    return v is not None and str(v).strip() != ""
+    value = entry.get("value")
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (list, dict)):
+        return bool(value)
+    return value is not None
 
 
 def _field_confidence(value: Any, snap: SignalSnapshot) -> PredicateResult:

@@ -1014,7 +1014,9 @@ losers (`--from run.json` after `parse --keep-candidates`, the winner compared
 against `orchestration.candidates[]`). The comparison is pure; fan-out is
 CLI-only sugar over independent direct parses, run SERIALLY (deterministic
 subject order, one hosted call in flight, so a wide `--all-ready` cannot
-stampede provider rate limits).
+stampede provider rate limits). With `--all-ready`, a terminal error from a
+backend is reported on stderr and the remaining backends run. Explicit
+`--backends` stops at the first backend error.
 
     openreading compare a.json b.json --format table          # delta-first
     openreading compare a.json b.json --format table --show-agreements
@@ -1055,8 +1057,8 @@ corpus mode. Corpus mode also refuses `--baseline`, `--truth` and
 
 Exits: 0; 2 misuse (<2 subjects, fan-out with more than one document, <2 or
 unknown fan-out backends, `--format diff` with != 2 subjects, mixed subject
-kinds); 3 a fanned-out backend cannot run (missing credentials,
-`ScopeRefused`, `unsupported_feature`, `RetryableError`); 5 inputs are not
+kinds); 3 a backend error stops the run, or `--all-ready` has fewer than
+two responses after skipping terminal failures; 5 inputs are not
 schema-valid responses (unreadable file, invalid envelope) or `--from` on a run
 that kept no candidates (the message explains completed parallel alternatives
 and `--keep-candidates`, DECISIONS D-v4-14); 1 anything else.

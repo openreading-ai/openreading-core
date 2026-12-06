@@ -147,6 +147,31 @@ def test_happy_path_saves_probes_and_writes_the_policy(
     assert all(p["default"] is False for p in prompter.seen if p["kind"] == "confirm")
 
 
+def test_setup_prefers_a_general_keyless_fallback_when_dxf_is_ready(
+    wizard, monkeypatch, capsys, tmp_path
+):
+    from types import SimpleNamespace
+
+    def readiness(adapter, **kwargs):
+        return SimpleNamespace(ready=adapter.descriptor.id in {"liteparse", "dxf"})
+
+    monkeypatch.setattr(cli_setup, "backend_readiness", readiness)
+    _probe_script(monkeypatch, LivenessStatus.LIVE)
+    code, _, err, _ = wizard(
+        [
+            ("checkbox", _pick("anthropic-claude")),
+            ("password", KEY),
+            ("confirm", True),
+            ("confirm", True),
+        ],
+        capsys=capsys,
+    )
+    assert code == 0, err
+    loaded = config.load(tmp_path / "openreading.yaml")
+    assert loaded is not None and loaded.policy is not None
+    assert loaded.policy["backends"] == ["anthropic-claude", "liteparse"]
+
+
 def test_enter_everywhere_changes_nothing(wizard, monkeypatch, capsys, fake_keychain, tmp_path):
     code, out, _, _ = wizard([("checkbox", DEFAULT)], capsys=capsys)
     assert code == 0

@@ -332,8 +332,8 @@ runs](../batch/README.md) covers what a batch does not save.
 ### Time budgets, and what the engine retries for you
 
 A directly named built-in gets 120 seconds per document by default. A natively dispatched batch gets one hour.
-An OpenAI-compatible provider profile allows 300 seconds per chat call by default. An explicit document
-deadline bounds all its calls together. If time runs out between parse pages, completed pages are returned
+An OpenAI-compatible provider profile allows 300 seconds per chat call by default, and its `timeout_s`
+key changes that. An explicit document deadline replaces the limit and bounds all its calls together. If time runs out between parse pages, completed pages are returned
 with `status.state` set to `partial` and an `output_truncated` warning.
 Within its retry budget the router retries a backend that returned a retryable
 error, waiting 500 milliseconds and doubling to a 30 second ceiling. A backend that names its own

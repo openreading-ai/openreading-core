@@ -102,6 +102,127 @@ def test_a_file_with_profiles_loads_and_exposes_the_block(yaml_file):
     assert "key_env" not in loaded.providers["local-llm"]
 
 
+@pytest.mark.parametrize("extract", [False, True])
+@respx.mock
+def test_profile_selects_reasoning_effort_per_call(pdf, yaml_file, extract):
+    path = yaml_file(YAML + "    reasoning_effort: none\n")
+    route = respx.post("http://localhost:11434/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=_reply('{"name":"Orion"}' if extract else "Orion"))
+    )
+    api.run(
+        pdf,
+        backend="local-llm",
+        config=str(path),
+        extraction_schema={"instructions": "Read the name"} if extract else None,
+    )
+    assert json.loads(route.calls.last.request.content)["reasoning_effort"] == "none"
+    api.run(pdf, backend="local-llm", config=str(yaml_file()))
+    assert "reasoning_effort" not in json.loads(route.calls.last.request.content)
+
+
+@respx.mock
+def test_timeout_s_sets_how_long_each_chat_call_may_take(pdf, yaml_file):
+    route = respx.post("http://localhost:11434/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=_reply("Orion"))
+    )
+    api.run(pdf, backend="local-llm", config=str(yaml_file(YAML + "    timeout_s: 1800\n")))
+    assert route.calls.last.request.extensions["timeout"]["read"] == 1800
+    api.run(pdf, backend="local-llm", config=str(yaml_file()))
+    assert route.calls.last.request.extensions["timeout"]["read"] == 300
+
+
+@pytest.mark.parametrize("value", [True, 0, -5, 86401, 1.5, "600", None])
+def test_invalid_timeout_s_is_rejected_in_file_and_mapping(yaml_file, value):
+    import yaml
+
+    provider = {"local-example": {**PROFILE, "timeout_s": value}}
+    with pytest.raises(config.ConfigError, match="timeout_s"):
+        config.validate_providers(provider)
+    with pytest.raises(config.ConfigError, match="timeout_s"):
+        config.load(str(yaml_file(yaml.safe_dump({"version": 1, "providers": provider}))))
+
+
+@pytest.mark.parametrize("settings", [{"reasoning_effort": "low"}, {"pdf_dpi": 250}])
+def test_registry_fingerprint_distinguishes_read_settings(settings):
+    from openreading.ledger.header import registry_fingerprint
+
+    install_profiles({"example-llm": PROFILE})
+    previous = registry_fingerprint()
+    install_profiles({"example-llm": {**PROFILE, **settings}})
+    assert registry_fingerprint() != previous
+
+
+@pytest.mark.parametrize("extract", [False, True])
+@respx.mock
+def test_pdf_dpi_applies_per_page_and_preserves_display_rotation(yaml_file, monkeypatch, extract):
+    import pymupdf
+
+    from openreading.adapters.openai_compatible import adapter as provider
+
+    monkeypatch.setattr(provider, "_MAX_RENDER_PIXELS", 650_000)
+    route = respx.post("http://localhost:11434/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=_reply('{"name":"Orion"}' if extract else "Orion"))
+    )
+    with pymupdf.open() as doc:
+        for width, height in [(108, 72), (240, 360)]:
+            page = doc.new_page(width=width, height=height)
+            page.insert_text((20, 30), "Orion")
+            page.set_rotation(90)
+        # At 198 DPI the second page needs 990 x 660 pixels, above the test budget.
+        expected = [page.get_pixmap(dpi=dpi) for page, dpi in zip(doc, (200, 197), strict=True)]
+        pdf_bytes = doc.tobytes()
+    result = api.run(
+        pdf_bytes,
+        mime_type="application/pdf",
+        backend="local-llm",
+        config=str(yaml_file(YAML + "    pdf_dpi: 200\n")),
+        extraction_schema={"instructions": "Read the name"} if extract else None,
+    )
+    images = [
+        pymupdf.Pixmap(base64.b64decode(part["image_url"]["url"].split(",")[1]))
+        for call in route.calls
+        for part in json.loads(call.request.content)["messages"][0]["content"]
+        if part["type"] == "image_url"
+    ]
+    for sent, original in zip(images, expected, strict=True):
+        assert (sent.width, sent.height, sent.samples) == (
+            original.width,
+            original.height,
+            original.samples,
+        )
+    assert result["backend_raw"]["payload"]["pdf_render"] == [
+        {"page": 1, "dpi": 200},
+        {"page": 2, "dpi": 197, "requested_dpi": 200},
+    ]
+    warnings = [w for w in result["warnings"] if w["code"] == "pdf_render_dpi_reduced"]
+    assert len(warnings) == 1 and "page 2 at 197 DPI" in warnings[0]["message"]
+
+
+@pytest.mark.parametrize(
+    "setting,value",
+    [("pdf_dpi", True), ("pdf_dpi", 601), ("pdf_dpi", 0), ("pdf_orientation", "auto")],
+)
+def test_invalid_pdf_render_settings(pdf, yaml_file, setting, value):
+    import yaml
+
+    provider = {"local-example": {**PROFILE, setting: value}}
+    with pytest.raises(config.ConfigError, match=setting):
+        config.validate_providers(provider)
+    with pytest.raises(config.ConfigError, match=setting):
+        config.load(str(yaml_file(yaml.safe_dump({"version": 1, "providers": provider}))))
+
+
+@pytest.mark.parametrize("effort", ["", "made-up", None, 3, {}])
+def test_invalid_reasoning_effort_is_rejected_in_file_and_mapping(yaml_file, effort):
+    import yaml
+
+    provider = {"local-example": {**PROFILE, "reasoning_effort": effort}}
+    with pytest.raises(config.ConfigError, match="reasoning_effort"):
+        config.validate_providers(provider)
+    with pytest.raises(config.ConfigError, match="reasoning_effort"):
+        config.load(str(yaml_file(yaml.safe_dump({"version": 1, "providers": provider}))))
+
+
 def test_a_file_without_profiles_has_an_empty_block(yaml_file):
     loaded = config.load(str(yaml_file("version: 1\n")))
     assert loaded is not None and loaded.providers == {}

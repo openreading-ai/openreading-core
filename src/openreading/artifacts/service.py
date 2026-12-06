@@ -79,7 +79,7 @@ def _source_tree_hash(package: Path, backend: str = "pymupdf") -> str:
     # Extraction calls API, routing, normalization and type code as well as the adapter.
     # Ignore documentation so editing CLI help cannot consume another retained-artifact slot.
     selected = {p for p in package.glob("*.py")}
-    for name in (
+    directories = [
         "artifacts",
         "schemas",
         "types",
@@ -88,7 +88,10 @@ def _source_tree_hash(package: Path, backend: str = "pymupdf") -> str:
         "ledger",
         "batch",
         f"adapters/{backend}",
-    ):
+    ]
+    if backend == "docling_local":
+        directories.append("adapters/dxf")
+    for name in directories:
         selected.update(p for p in (package / name).rglob("*") if p.suffix in {".py", ".json"})
     selected.update((package / "adapters").glob("*.py"))
     adapter = package / "adapters" / backend

@@ -124,10 +124,10 @@ def test_selection_extensions_follow_the_configured_provider_formats():
 
     expected = {
         extension.lower()
-        for name in formats.INPUT_FORMATS
+        for name in formats.DOCLING_FORMATS
         for extension in FormatToExtensions[InputFormat(name)]
     }
-    assert set(formats.selection_extensions()) == expected
+    assert set(formats.selection_extensions()) == expected | {"dxf"}
     assert {"docx", "png", "csv", "txt", "pdf"} <= expected
     assert "mp4" not in expected
 
@@ -271,3 +271,97 @@ def test_model_free_projection_preserves_flags_and_requested_channels():
     value, _ = project_document(raw, Outputs(text=False, blocks=False))
     assert value.document.text is None and value.document.pages is None
     assert raw == saved
+
+
+def test_public_and_retained_dxf_profile_preserve_entity_evidence(tmp_path, monkeypatch):
+    import json
+
+    import ezdxf
+
+    from openreading import run
+    from openreading.artifacts.worker import extract
+
+    drawing = ezdxf.new()
+    drawing.modelspace().add_text("Fixture bore note")
+    drawing.modelspace().add_circle((4, 5), 2)
+    source = tmp_path / "source.dxf"
+    drawing.saveas(source)
+    monkeypatch.setattr(LocalDoclingConfig, "validate_assets", lambda self: {})
+    monkeypatch.setenv("DOCLING_LOCAL_ASSETS", str(tmp_path))
+    options = {"outputs": {"text": True, "blocks": True, "markdown": False, "tables": "cells"}}
+    result = run(str(source), backend="docling_local", **options)
+    assert result["backend"]["id"] == "docling_local"
+    assert "Fixture bore note" in result["document"]["text"]
+    assert result["channel_provenance"] == {"text": "derived", "blocks": "native"}
+    assert "page_count" not in result["document"]
+    assert not any("bbox" in block for block in result["document"]["pages"][0]["blocks"])
+    warnings = {warning["code"]: warning["message"] for warning in result["warnings"]}
+    assert any(
+        w["code"] == "unsupported_channel" and w.get("field") == "table_cells"
+        for w in result["warnings"]
+    )
+    assert warnings["delegated_reader"] == "The docling_local profile read this document with dxf."
+    assert "page_attribution_unavailable" in warnings
+    assert "ocr_skipped" not in warnings
+    from_bytes = run(
+        source.read_bytes(), backend="docling_local", mime_type="image/vnd.dxf", **options
+    )
+    assert from_bytes["document"] == result["document"]
+
+    origins = extract(
+        {
+            "directory": str(tmp_path),
+            "source_file": source.name,
+            "pages": None,
+            "available": None,
+            "extraction_bytes": None,
+            "docling": LocalDoclingConfig(tmp_path).wire(),
+            "expected_assets": {},
+        }
+    )
+    assert origins == {}
+    retained = json.loads((tmp_path / "response.json").read_text())
+    assert retained["document"] == result["document"]
+    assert retained["backend"]["id"] == "docling_local"
+    passages = [json.loads(line) for line in (tmp_path / "passages.jsonl").read_text().splitlines()]
+    note = next(p for p in passages if "Fixture bore note" in p["text"])
+    block = next(
+        b for b in result["document"]["pages"][0]["blocks"] if b["id"] == note["source_block_id"]
+    )
+    assert block["text"] == note["text"]
+    assert note["source_pointer"].startswith("/document/pages/0/blocks/")
+    assert "page" not in note and "bbox" not in note
+
+
+@pytest.mark.parametrize(
+    "filename,body,public_error,retained_error",
+    [
+        ("source.dwg", b"AC1027", "unsupported_format", "unsupported_format"),
+        ("source.dxf", b"not a DXF", "invalid_dxf", "parse_failed"),
+    ],
+)
+def test_native_drawing_refusals_remain_distinct(
+    tmp_path, monkeypatch, filename, body, public_error, retained_error
+):
+    from openreading import run
+    from openreading.artifacts.limits import ArtifactError
+    from openreading.artifacts.worker import extract
+    from openreading.types.errors import TerminalError
+
+    source = tmp_path / filename
+    source.write_bytes(body)
+    monkeypatch.setattr(LocalDoclingConfig, "validate_assets", lambda self: {})
+    monkeypatch.setenv("DOCLING_LOCAL_ASSETS", str(tmp_path))
+    with pytest.raises(TerminalError) as error:
+        run(str(source), backend="docling_local")
+    assert error.value.backend_code == public_error
+    with pytest.raises(ArtifactError, match=retained_error):
+        extract(
+            {
+                "directory": str(tmp_path),
+                "source_file": source.name,
+                "pages": None,
+                "docling": LocalDoclingConfig(tmp_path).wire(),
+                "expected_assets": {},
+            }
+        )

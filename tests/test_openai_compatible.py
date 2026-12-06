@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -157,6 +158,41 @@ def test_parse_sends_one_image_call_per_page_and_returns_markdown():
     assert "confidence" not in json.dumps(d["document"])
 
 
+def test_high_resolution_checks_minimum_integer_pixel_bounds_before_allocating(monkeypatch):
+    import pymupdf
+
+    from openreading.adapters.openai_compatible import adapter as provider
+
+    # The fractional area is below 20,000; the rendered raster is 101 by 200.
+    with pymupdf.open() as doc:
+        doc.new_page(width=100.1, height=199.4)
+        req = _req(
+            document={
+                "bytes_base64": base64.b64encode(doc.tobytes()).decode(),
+                "mime_type": "application/pdf",
+            }
+        )
+    monkeypatch.setattr(provider, "_MAX_RENDER_PIXELS", 20_000)
+    monkeypatch.setattr(
+        pymupdf.Page, "get_pixmap", lambda *a, **kw: pytest.fail("allocated pixels")
+    )
+    profile = replace(KEYED, pdf_dpi=288)
+    with pytest.raises(TerminalError, match=r"page 1.*32 megapixels.*72 DPI") as exc:
+        OpenAICompatibleAdapter(profile).submit(req, _ctx())
+    assert exc.value.backend_code == "render_limit"
+
+
+@pytest.mark.parametrize("dpi", [72, 150])
+@respx.mock
+def test_preserved_pdf_at_or_below_default_dpi_retains_original_render_path(monkeypatch, dpi):
+    from openreading.adapters.openai_compatible import adapter as provider
+
+    monkeypatch.setattr(provider, "_MAX_RENDER_PIXELS", 1)
+    respx.post(CHAT).mock(return_value=httpx.Response(200, json=_reply(MARKDOWN)))
+    result = _run(OpenAICompatibleAdapter(replace(KEYED, pdf_dpi=dpi)), _req())
+    assert result.document.markdown == MARKDOWN
+
+
 @respx.mock
 def test_parse_keeps_source_page_numbers_under_subsetting():
     pdf = build_sample_pdf()
@@ -234,6 +270,7 @@ def test_expired_budget_stops_before_rendering(monkeypatch):
     ("budget", "page_seconds", "timeout_on_second", "expected_timeouts", "returned_pages"),
     [
         (None, 75.0, False, [300, 300], 2),
+        (3600000, 301.0, False, [3600, 3299], 2),
         (1000, 0.75, False, [1, 0.25], 2),
         (120000, 130.0, False, [120], 1),
         (1000, 0.75, True, [1, 0.25], 1),
@@ -269,6 +306,34 @@ def test_pages_keep_completed_replies_and_observe_explicit_budgets(
     assert resp["status"]["state"] == ("succeeded" if returned_pages == 2 else "partial")
     if returned_pages < 2:
         assert any("deadline" in w["message"] for w in resp["warnings"])
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("budget", "expected_timeouts"), [(None, [1800, 1800]), (600000, [600, 200])]
+)
+def test_profile_timeout_replaces_the_default_and_an_explicit_budget_replaces_both(
+    monkeypatch, budget, expected_timeouts
+):
+    from openreading.adapters.openai_compatible import adapter as module
+    from openreading.adapters.registry import profile_scope
+    from openreading.api import run_request
+
+    now = [10.0]
+    monkeypatch.setattr(module, "monotonic", lambda: now[0], raising=False)
+    timeouts = []
+
+    def reply(request):
+        timeouts.append(request.extensions["timeout"]["read"])
+        now[0] += 400.0
+        return httpx.Response(200, json=_reply("page"))
+
+    respx.post(CHAT).mock(side_effect=reply)
+    slow = replace(KEYLESS, timeout_s=1800)
+    with profile_scope({slow.name: slow}):
+        resp = run_request(_req(backend={"id": slow.name}, pages=None), deadline_ms=budget)
+    assert timeouts == pytest.approx(expected_timeouts)
+    assert resp["status"]["state"] == "succeeded"
 
 
 @respx.mock
@@ -326,6 +391,25 @@ def test_table_cells_request_is_warned_not_fabricated():
 # --- extract ----------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("pages", "labels"),
+    [
+        (None, ["Source page 1", "Source page 2"]),
+        ({"ranges": [{"start": 2, "end": 2}]}, ["Source page 2"]),
+    ],
+)
+@respx.mock
+def test_extract_labels_each_selected_image_with_its_original_page(pages, labels):
+    route = respx.post(CHAT).mock(return_value=httpx.Response(200, json=_reply('{"value":"x"}')))
+    _run(
+        OpenAICompatibleAdapter(KEYED),
+        _req(extraction_schema={"instructions": "Read the values"}, pages=pages),
+    )
+    parts = _sent(route)["messages"][0]["content"][1:]
+    assert [p["text"] for p in parts if p["type"] == "text"] == labels
+    assert [p["type"] for p in parts] == ["text", "image_url"] * len(labels)
+
+
 @respx.mock
 def test_extract_sends_json_schema_response_format_and_returns_typed_fields():
     schema = {"type": "object", "properties": {"total": {"type": "number"}}}
@@ -355,6 +439,19 @@ def test_extract_with_instructions_only_asks_for_a_json_object():
     resp = _run(OpenAICompatibleAdapter(KEYED), _req(extraction_schema={"instructions": "fields"}))
     assert _sent(route)["response_format"] == {"type": "json_object"}
     assert resp.typed_fields["a"].value == 1
+
+
+@pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity", "1e1000"])
+@respx.mock
+def test_nonfinite_model_numbers_cannot_succeed_as_document_data(token):
+    respx.post(CHAT).mock(
+        return_value=httpx.Response(200, json=_reply('{"rows":[{"value":' + token + "}]}"))
+    )
+    resp = _run(
+        OpenAICompatibleAdapter(KEYED), _req(extraction_schema={"instructions": "Read values"})
+    )
+    assert resp.status.state is ResponseState.PARTIAL
+    assert not resp.typed_fields
 
 
 @respx.mock
@@ -663,3 +760,49 @@ def test_live_parse_against_the_openai_api():  # pragma: no cover - keyed live l
     )
     resp = _run(OpenAICompatibleAdapter(profile), _req(), ctx=_ctx(os.environ["OPENAI_API_KEY"]))
     assert resp.document.markdown
+
+
+@pytest.mark.parametrize("citations", [True, False])
+@respx.mock
+def test_matching_pdf_text_cannot_verify_a_model_field(citations):
+    import pymupdf
+
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((24, 64), "Revision: A")
+        page.insert_text((24, 96), "Drawing: EX-123     Revision: B")
+        source = base64.b64encode(doc.tobytes()).decode()
+    req = _req(
+        document={"bytes_base64": source, "mime_type": "application/pdf"},
+        extraction_schema={
+            "citations": citations,
+            "json_schema": {"properties": {"revision": {}, "finish": {}}},
+        },
+    )
+    respx.post(CHAT).mock(
+        return_value=httpx.Response(200, json=_reply('{"revision":"A","finish":null}'))
+    )
+    resp = _run(OpenAICompatibleAdapter(KEYED), req)
+    assert resp.status.state is ResponseState.SUCCEEDED
+    assert resp.typed_fields["revision"].value == "A"
+    assert all(field.citations is None for field in resp.typed_fields.values())
+    warnings = {w.field for w in resp.warnings or [] if w.code == "field_citation_unavailable"}
+    assert warnings == ({"typed_fields.revision.citations"} if citations else set())
+
+
+@respx.mock
+def test_image_only_extraction_never_promotes_model_evidence_to_verified_citation():
+    req = _req(
+        document={"bytes_base64": base64.b64encode(PNG_1PX).decode(), "mime_type": "image/png"},
+        extraction_schema={
+            "citations": True,
+            "json_schema": {
+                "properties": {"quantity": {"type": "integer"}, "quote": {"type": "string"}}
+            },
+        },
+    )
+    respx.post(CHAT).mock(
+        return_value=httpx.Response(200, json=_reply('{"quantity":4,"quote":"Quantity: 4"}'))
+    )
+    fields = _run(OpenAICompatibleAdapter(KEYED), req).typed_fields
+    assert fields["quantity"].citations is None and fields["quote"].citations is None

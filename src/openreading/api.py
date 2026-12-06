@@ -991,8 +991,9 @@ def run(
     `deadline_ms` (BL-169) is the caller's absolute time budget for a DIRECTLY-NAMED backend only,
     forwarded to `run_request`'s named-backend branch (`prepare_named_backend`, BL-153's own
     plumbing). With no override, built-ins use `credentials.DEFAULT_DEADLINE_MS` (2 minutes).
-    A provider profile instead allows 300 seconds per chat call. If an explicit document budget
-    expires partway through a parse, the profile returns the completed pages as partial. The CLI
+    A provider profile allows its `timeout_s` per chat call, 300 seconds by default. An explicit
+    budget replaces that limit and covers every call for the document. If time runs out during a
+    parse, the profile returns the pages it already completed as partial. The CLI
     spelling of the same knob is `parse --deadline`, documented in `openreading.cli`. It has no
     effect on resolved-chain or strategy dispatch, which manage their own node budgets.
 
