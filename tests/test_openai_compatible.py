@@ -309,6 +309,34 @@ def test_pages_keep_completed_replies_and_observe_explicit_budgets(
 
 
 @respx.mock
+@pytest.mark.parametrize(
+    ("budget", "expected_timeouts"), [(None, [1800, 1800]), (600000, [600, 200])]
+)
+def test_profile_timeout_replaces_the_default_and_an_explicit_budget_replaces_both(
+    monkeypatch, budget, expected_timeouts
+):
+    from openreading.adapters.openai_compatible import adapter as module
+    from openreading.adapters.registry import profile_scope
+    from openreading.api import run_request
+
+    now = [10.0]
+    monkeypatch.setattr(module, "monotonic", lambda: now[0], raising=False)
+    timeouts = []
+
+    def reply(request):
+        timeouts.append(request.extensions["timeout"]["read"])
+        now[0] += 400.0
+        return httpx.Response(200, json=_reply("page"))
+
+    respx.post(CHAT).mock(side_effect=reply)
+    slow = replace(KEYLESS, timeout_s=1800)
+    with profile_scope({slow.name: slow}):
+        resp = run_request(_req(backend={"id": slow.name}, pages=None), deadline_ms=budget)
+    assert timeouts == pytest.approx(expected_timeouts)
+    assert resp["status"]["state"] == "succeeded"
+
+
+@respx.mock
 def test_truncated_reply_is_partial_with_a_warning():
     respx.post(CHAT).mock(return_value=httpx.Response(200, json=_reply(MARKDOWN, "length")))
     resp = _run(OpenAICompatibleAdapter(KEYED), _req())

@@ -108,6 +108,7 @@ def build_profiles(providers: Mapping[str, Mapping[str, Any]] | None) -> dict[st
             key_env=p.get("key_env"),
             reasoning_effort=p.get("reasoning_effort"),
             pdf_dpi=p.get("pdf_dpi", 150),
+            timeout_s=p.get("timeout_s", 300),
         )
         for name, p in validated.items()
     }

@@ -30,12 +30,15 @@ chat-completions protocol:
         model: qwen3.5:27b
         reasoning_effort: none            # optional when the endpoint supports it
         pdf_dpi: 200                      # optional, default 150
+        timeout_s: 1800                   # optional, default 300
     policy:
       backends: [openrouter-gpt, pymupdf]
 
 `kind`, `base_url` and `model` are required. `reasoning_effort` is optional and follows the
 endpoint default when omitted. `pdf_dpi` accepts integer targets from 72 through 600.
 For targets above 150, oversized pages use the highest resolution that fits within 32 megapixels.
+`timeout_s` is how many seconds one chat call may take, an integer from 1 through 86400.
+A slow local model writing a long JSON reply can need far more than the 300 second default.
 `base_url` must be an `http` or `https` URL with a host and no user or password in it,
 because this file is committed. The scheme is lowercase, as the schema pattern requires, and a
 Python mapping is held to the same rule as a file. `key_env` must be an uppercase variable name outside the
@@ -162,7 +165,9 @@ _ALT_FILENAME = "openreading.yml"
 # The shapes a `providers:` entry may take. The slug pattern is the one new built-ins follow
 # (`scripts/new_adapter.py`), and the variable pattern is the conventional environment shape.
 _PROVIDER_KINDS = frozenset({"openai-compatible"})
-_PROVIDER_KEYS = frozenset({"kind", "base_url", "model", "key_env", "reasoning_effort", "pdf_dpi"})
+_PROVIDER_KEYS = frozenset(
+    {"kind", "base_url", "model", "key_env", "reasoning_effort", "pdf_dpi", "timeout_s"}
+)
 _REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 _PROVIDER_REQUIRED = ("kind", "base_url", "model")
 # Every pattern here is applied with `fullmatch`, because `match` lets `$` end before a final
@@ -382,6 +387,11 @@ def _validated_profile(
         type(profile["pdf_dpi"]) is not int or not 72 <= profile["pdf_dpi"] <= 600
     ):
         raise refuse(f"{at}/pdf_dpi", "must be an integer from 72 through 600")
+    # The day-long ceiling catches a value written in milliseconds, such as 1800000.
+    if "timeout_s" in profile and (
+        type(profile["timeout_s"]) is not int or not 1 <= profile["timeout_s"] <= 86400
+    ):
+        raise refuse(f"{at}/timeout_s", "must be a whole number of seconds from 1 through 86400")
     key_env = profile.get("key_env")
     if key_env is not None:
         if not isinstance(key_env, str) or not _ENV_NAME_RE.fullmatch(key_env):

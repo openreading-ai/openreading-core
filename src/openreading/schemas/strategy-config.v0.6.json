@@ -1298,6 +1298,12 @@
           "minimum": 72,
           "maximum": 600,
           "description": "PDF render resolution for this vision endpoint, default 150 DPI. Targets above 150 DPI may be reduced per page to fit within 32 megapixels. The minimum supported resolution is 72 DPI."
+        },
+        "timeout_s": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "Seconds one chat call may take, default 300. A slow local model writing a long JSON reply can need more, for example 1800. An explicit request deadline replaces this limit."
         }
       }
     }

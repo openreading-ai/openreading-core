@@ -68,6 +68,10 @@
   provider profiles. Pages follow the PDF's display rotation. The defaults are 150 DPI and the
   endpoint's reasoning setting. Above 150 DPI, oversized pages use the highest resolution that
   fits 32 megapixels. A warning identifies each reduction.
+- Provider profiles accept `timeout_s` (1–86400), the seconds one chat call may take, default 300.
+  A slow local model writing a long JSON reply can now finish, and benchmarks and strategies use
+  the profile's limit. An explicit `parse --deadline` or `deadline_ms` now replaces the limit,
+  where before it could only shorten it.
 - The built-in `qwen-vl` reader accepts up to eight selected page images together for
   document-level extraction by default. Set `QWEN_VL_MAX_IMAGES_PER_REQUEST` for your endpoint.
   An oversized selection fails before rendering. Legacy single-image clients keep a value when

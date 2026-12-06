@@ -418,6 +418,7 @@ providers:
     model: qwen3.5:27b
     pdf_dpi: 200
     reasoning_effort: none
+    timeout_s: 1800
 ```
 
 - `pdf_dpi` accepts integers from 72 through 600 and defaults to 150. Higher DPI produces
@@ -430,6 +431,9 @@ providers:
 - `reasoning_effort` optionally sends `none`, `minimal`, `low`, `medium`, `high` or `xhigh`
   to the endpoint. Choose a value supported by the specific model and server version.
   Omit the setting to use the server's default.
+- `timeout_s` sets how many seconds one chat call may take, from 1 through 86400, default 300.
+  A local model extracting a long document can need far more, because the reply arrives only
+  when it is complete. An explicit `parse --deadline` replaces this limit for that request.
 
 During extraction, `Source page N` labels refer to one-based page numbers in the original
 document. The configured chat adapter omits the label for a single image of page one.

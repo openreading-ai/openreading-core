@@ -120,6 +120,28 @@ def test_profile_selects_reasoning_effort_per_call(pdf, yaml_file, extract):
     assert "reasoning_effort" not in json.loads(route.calls.last.request.content)
 
 
+@respx.mock
+def test_timeout_s_sets_how_long_each_chat_call_may_take(pdf, yaml_file):
+    route = respx.post("http://localhost:11434/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=_reply("Orion"))
+    )
+    api.run(pdf, backend="local-llm", config=str(yaml_file(YAML + "    timeout_s: 1800\n")))
+    assert route.calls.last.request.extensions["timeout"]["read"] == 1800
+    api.run(pdf, backend="local-llm", config=str(yaml_file()))
+    assert route.calls.last.request.extensions["timeout"]["read"] == 300
+
+
+@pytest.mark.parametrize("value", [True, 0, -5, 86401, 1.5, "600", None])
+def test_invalid_timeout_s_is_rejected_in_file_and_mapping(yaml_file, value):
+    import yaml
+
+    provider = {"local-example": {**PROFILE, "timeout_s": value}}
+    with pytest.raises(config.ConfigError, match="timeout_s"):
+        config.validate_providers(provider)
+    with pytest.raises(config.ConfigError, match="timeout_s"):
+        config.load(str(yaml_file(yaml.safe_dump({"version": 1, "providers": provider}))))
+
+
 @pytest.mark.parametrize("settings", [{"reasoning_effort": "low"}, {"pdf_dpi": 250}])
 def test_registry_fingerprint_distinguishes_read_settings(settings):
     from openreading.ledger.header import registry_fingerprint

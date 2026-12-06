@@ -64,8 +64,9 @@ adapter never reads `ctx.runtime` for a destination.
 
 Each usage counter is reported only when every call supplies it. The cost report uses the
 observed total or the sum of both observed counters for each call. Missing totals produce
-`cost_unavailable`. Each chat call allows 300 seconds by default while reading the reply.
-An explicit document budget gives each call the time remaining across all selected pages.
+`cost_unavailable`. Each chat call may take the profile's `timeout_s`, 300 seconds by default.
+A local model writing a long JSON reply can need more, so a profile can set `timeout_s: 1800`.
+An explicit document budget replaces that limit with the time remaining across all selected pages.
 If the budget runs out between pages, the response includes the completed pages.
 
 The liveness probe calls `GET {base_url}/models` with the key when configured.
@@ -134,6 +135,7 @@ X = ChannelGrade.IMPOSSIBLE
 D = ChannelGrade.DERIVABLE
 
 _DEFAULT_DPI = 150
+_DEFAULT_TIMEOUT_S = 300
 _MAX_RENDER_PIXELS = 32_000_000
 _PARSE_PROMPT = (
     "Transcribe this document page into GitHub-flavored Markdown. Keep the reading order, "
@@ -174,6 +176,7 @@ class ProviderProfile:
     key_env: str | None = None
     reasoning_effort: str | None = None
     pdf_dpi: int = _DEFAULT_DPI
+    timeout_s: int = _DEFAULT_TIMEOUT_S
 
 
 class OpenAICompatibleClient(Protocol):
@@ -183,13 +186,16 @@ class OpenAICompatibleClient(Protocol):
 
 
 class _HttpxChatClient:
-    def __init__(self, base_url: str, api_key: str | None, deadline: float | None) -> None:
+    def __init__(
+        self, base_url: str, api_key: str | None, deadline: float | None, timeout_s: int
+    ) -> None:
         from openreading.adapters._http import build_httpx_client
 
         self._deadline = deadline
+        self._timeout_s = timeout_s
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = build_httpx_client(
-            base_url=base_url.rstrip("/"), headers=headers, timeout=300.0
+            base_url=base_url.rstrip("/"), headers=headers, timeout=float(timeout_s)
         )
 
     def close(self) -> None:
@@ -198,7 +204,7 @@ class _HttpxChatClient:
     def chat(self, body: dict[str, Any]) -> dict[str, Any]:
         import httpx
 
-        timeout = _remaining(self._deadline)
+        timeout = _remaining(self._deadline, self._timeout_s)
         call_deadline = monotonic() + timeout
         try:
             with self._http.stream("POST", "/chat/completions", json=body, timeout=timeout) as r:
@@ -371,7 +377,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 f"{self.profile.name} needs {self.profile.key_env}",
                 backend_code="no_credentials",
             )
-        client = _HttpxChatClient(self.profile.base_url, api_key, deadline)
+        client = _HttpxChatClient(self.profile.base_url, api_key, deadline, self.profile.timeout_s)
         stack.callback(client.close)
         return client
 
@@ -779,9 +785,9 @@ def _render_dpi(page: Any, target: int) -> int:
     return low
 
 
-def _remaining(deadline: float | None) -> float:
+def _remaining(deadline: float | None, default: int = _DEFAULT_TIMEOUT_S) -> float:
     if deadline is None:
-        return 300.0
+        return float(default)
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise RetryableError("The request deadline expired.", backend_code="timeout")
