@@ -166,6 +166,7 @@ src/openreading/
   schemas/     vendored JSON Schemas + validator              (docstring: the contract, versions)
   types/       pydantic models + control-plane dataclasses
   adapters/    one package per backend + registry              (docstring: adding a backend)
+    local_cli/ installed reader profiles, recipes and process execution
   router/      driver + backend resolution (the caller's list, in the caller's order)
   strategies/  optional openreading.yaml orchestration         (docstrings: grammar in model.py,
                execution in engine.py, signals, decider, cookbook in presets.py, Plain in plain.py)

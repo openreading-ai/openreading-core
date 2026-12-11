@@ -143,6 +143,9 @@ def auth_rejected_hint(backend: str, descriptor=None) -> str:
     provider's response body, because providers have been seen echoing the rejected key back."""
     if descriptor is None:
         descriptor = _descriptor_for(backend)
+    if descriptor is not None and descriptor.provisioning.auth == "cli_managed":
+        tool = descriptor._profile_read_settings.get("tool", "your installed CLI")
+        return f"{backend} could not authenticate. Sign in again through {tool} with your configured provider."
     env = primary_secret_env(descriptor) if descriptor is not None else None
     hint = f": check {env}" if env else ""
     signup = (

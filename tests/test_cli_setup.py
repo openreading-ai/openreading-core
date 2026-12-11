@@ -756,6 +756,8 @@ def test_provider_preset_writes_a_valid_profile_saves_its_key_and_probes(
         "ollama",
         "lm-studio",
         "other",
+        "codex",
+        "claude-code",
     ]
     assert KEY not in out + err
 
@@ -828,6 +830,35 @@ def test_replace_asks_again_and_other_probe_outcomes_are_named(
     assert "✗ anthropic-claude did not answer (unreachable)" in out
     assert "has no free test call" in out
     assert _saved(fake_keychain, "ANTHROPIC_API_KEY") == KEY2
+
+
+@pytest.mark.parametrize("tool", ["codex", "claude-code"])
+def test_setup_offers_installed_readers_without_an_endpoint_or_key(
+    wizard, monkeypatch, capsys, fake_keychain, tmp_path, tool
+):
+    monkeypatch.setenv("OPENREADING_KEYCHAIN", "off")
+    _probe_script(monkeypatch, LivenessStatus.LIVE)
+    code, out, err, _ = wizard(
+        [
+            ("select", tool),
+            ("text", "my-model"),
+            ("text", "detailed-read"),
+            ("confirm", True),
+            ("confirm", True),
+            ("confirm", False),
+        ],
+        argv=["--provider"],
+        capsys=capsys,
+    )
+    assert code == 0, err
+    loaded = config.load(tmp_path / "openreading.yaml")
+    assert loaded and loaded.providers["detailed-read"] == {
+        "kind": "local-cli",
+        "tool": tool,
+        "model": "my-model",
+    }
+    assert "sign-in" in out
+    assert not fake_keychain.store
 
 
 def test_a_bad_base_url_adds_no_provider(wizard, capsys, fake_keychain, tmp_path):

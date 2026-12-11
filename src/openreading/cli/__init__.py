@@ -804,8 +804,9 @@ hides the ones that already answered.
     docling  endpoint  not_configured  no        -        not configured:...
                                           (columns abridged for this page)
 
-The table includes the provider profiles named in your file's `providers:`
-block. This example selects the file explicitly.
+The table includes provider profiles named in the selected file's
+`providers:` block. For installed readers, `--check NAME` checks the
+program's sign-in. A discovered profile also appears in the offline list.
 
     OPENREADING_CONFIG=./ci/openreading.yaml openreading backends
 
@@ -937,7 +938,7 @@ a failed keychain operation, or an interactive save without a terminal.
 
 setup [--provider] [--config PATH]
 ----------------------------------
-Get a hosted backend working without reading anything else first. `setup` is
+Get a backend working without reading anything else first. `setup` is
 a short run of questions: pick backends, paste each key into a hidden prompt,
 test it, and add what worked to `openreading.yaml`. It needs the `[setup]`
 extra and a terminal.
@@ -982,9 +983,21 @@ comments included. When it cannot change that one block alone, it changes
 nothing and prints the block to add by hand. The file is `--config PATH`,
 else the one other commands read here, else `./openreading.yaml`.
 
-`setup --provider`, or "Add an LLM provider" in the list, adds an
-OpenAI-compatible endpoint as a backend. A provider profile is a named backend
-in the `providers:` block of `openreading.yaml`. The starting points (OpenAI,
+`setup --provider` adds an installed CLI or a model endpoint. A provider
+profile is a named backend in the `providers:` block of `openreading.yaml`.
+Choose Codex CLI or Claude Code CLI, enter the model and name the profile.
+The wizard can check the program's sign-in without sending a document.
+The CLI uses its existing tools, permissions, sandbox and model service.
+Use separate profiles to choose different models for different tasks.
+
+    openreading setup --provider
+    openreading parse FILE --backend codex-read --schema rfq
+
+Select a CLI profile directly or pass its configuration with `--config`.
+An exported `OPENREADING_CONFIG` also enables the configured chain.
+The HTTP server requires `allow_http: true` on each exposed CLI profile.
+
+For OpenAI-compatible endpoints the starting points (OpenAI,
 OpenRouter, Groq, Ollama, LM Studio, other) fill in a base URL and a key
 variable for you to confirm. You type the model id. No price, model list or
 capability claim comes with a starting point. The wizard writes the entry,

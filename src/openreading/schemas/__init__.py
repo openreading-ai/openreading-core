@@ -266,7 +266,7 @@ be restated here lives with the rest, in ``openreading.derive``. The invariants 
 guarantees at the Canon milestone, the ``0.5.0`` row of the manifest below. ``0.5.0`` there is a
 milestone label rather than a package version. The shipped package version is ``0.3.0``.
 
-Adapter descriptor (``adapter-descriptor.v0.8.json``)
+Adapter descriptor (``adapter-descriptor.v0.9.json``)
 -----------------------------------------------------
 A static, machine-readable declaration per adapter — the reason the router NEVER branches on
 backend type: credential resolution, execution, and the readiness UI read descriptor fields.
@@ -430,6 +430,7 @@ The labels below are milestone names, not released package versions: ``pyproject
 - 0.6.0 "Manifest": batch-result v0.1, corpus-report v0.1, adapter-descriptor v0.4.
 - 0.7.0 "Pulse" / "Plain": liveness-report v0.1, adapter-descriptor v0.5, strategy-config v0.2.
 - "One file": strategy-config v0.3 (the closed `policy` block).
+- Installed CLI profiles use strategy-config v0.7 and adapter-descriptor v0.9 for executable provisioning and CLI-managed authentication.
 - Ledger: adapter-descriptor v0.6 and v0.7, step v0.1, journal v0.1, leaderboard-report v0.1.
 - Security review (M12): request v0.2.
 - Provider profiles: strategy-config v0.5.
@@ -592,7 +593,7 @@ REQUEST_SCHEMA_FILE = "request.v0.3.json"
 # v0.7 (Ledger T4a, AC-8) adds the optional `protocol_version` integer (optional here so this
 # schema stays additive over v0.6; the pydantic AdapterDescriptor model requires it with no
 # default — see that field's own comment for why the two layers deliberately diverge).
-DESCRIPTOR_SCHEMA_FILE = "adapter-descriptor.v0.8.json"
+DESCRIPTOR_SCHEMA_FILE = "adapter-descriptor.v0.9.json"
 # v0.3 (Strategies): the optional openreading.yaml orchestration grammar.
 # v0.2 (Plain, v0.7): the simple dialect's body grammar (plain_try/race/compare_body) + the
 # disagreement_over gate predicate — additive over v0.1 (config `version` const stays 1). Cut as
@@ -605,7 +606,7 @@ DESCRIPTOR_SCHEMA_FILE = "adapter-descriptor.v0.8.json"
 # v0.5 (Provider profiles): the optional `providers:` block, named `openai-compatible` endpoints
 # that become backend ids. Additive over v0.4, so every v0.4 file still validates.
 # v0.6 adds optional PDF render and reasoning settings to the provider profile.
-STRATEGY_CONFIG_SCHEMA_FILE = "strategy-config.v0.6.json"
+STRATEGY_CONFIG_SCHEMA_FILE = "strategy-config.v0.7.json"
 # v0.4 (Compare): the read-only cross-backend comparison report (the openreading.comparison
 # docstring).
 # v0.5 (Canon): the `structure` finding code + content-first `headline`; finding-

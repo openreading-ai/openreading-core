@@ -42,7 +42,7 @@ further narrow the tree at a server boundary.
 Cookbook
 ========
 
-Twelve complete examples of `openreading.yaml`. Every fenced YAML block below is checked by
+Complete examples of `openreading.yaml`. Every fenced YAML block below is checked by
 `tests/test_docs_truth.py`. The test parses each block and runs the world-consistency half of
 `strategy validate`, so an edit that breaks a cross-reference fails `make verify`. It does not
 run the loader's JSON-Schema gate, which is the separate check on the file's grammar. Fragments
@@ -51,7 +51,24 @@ strategy with `backend.id: "strategy:<name>"`, CLI `--strategy <name>`, or
 `openreading.run(..., strategy="<name>")`. Where a shorter Plain spelling exists
 (`openreading.strategies.plain`) it follows the longhand; it desugars to that longhand.
 Execution laws cited here live in `openreading.strategies.engine`; the grammar in
-`schemas/strategy-config.v0.6.json` and `openreading.strategies.normalize`.
+`schemas/strategy-config.v0.7.json` and `openreading.strategies.normalize`.
+
+Use the installed reader selected in your configuration
+-------------------------------------------------------
+
+Pass this file with `--config` and choose `--strategy read-local` to use the installed CLI.
+
+```yaml
+version: 1
+providers:
+  detailed-read:
+    kind: local-cli
+    tool: claude-code
+    model: opus
+    reasoning_effort: high
+strategies:
+  read-local: {try: [detailed-read, pymupdf]}
+```
 
 1. The headline: free local first, paid rung only when quality demands it
 --------------------------------------------------------------------------

@@ -3605,8 +3605,13 @@ _FILE_COMMANDS = frozenset(
 
 
 def _prescan_flags(argv: list[str]) -> dict[str, str | None]:
-    """The `--config` and `--env-file` values in argv, read before argparse runs."""
-    flags: dict[str, str | None] = {"--config": None, "--env-file": None}
+    """Read configuration choices and explicitly named readers before argparse checks backend ids."""
+    flags: dict[str, str | None] = {
+        "--config": None,
+        "--env-file": None,
+        "--backend": None,
+        "--backends": None,
+    }
     for i, arg in enumerate(argv):
         name, eq, value = arg.partition("=")
         if name in flags:
@@ -3643,8 +3648,14 @@ def _install_file_profiles(argv: list[str]) -> ConfigError | None:
         loaded = config.load(explicit)
     except ConfigError as e:
         return e
-    if loaded is not None:
+    if loaded is None:
+        install_profiles(None)
+    elif command in {"backends", "setup"}:
+        # Discovery can list a reader and check its sign-in without submitting a document.
         install_profiles(loaded.providers)
+    else:
+        named = [flags["--backend"], *(flags["--backends"] or "").split(",")]
+        install_profiles(loaded.profiles_for(*(n.strip() for n in named if n)))
     return None
 
 

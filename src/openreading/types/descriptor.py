@@ -31,7 +31,7 @@ form for a fact about someone else, because it lets a reader judge staleness ins
 it. The refresh procedure lives in the `openreading.adapters` runbook.
 
 Mirrors the file `openreading.schemas.DESCRIPTOR_SCHEMA_FILE` names, currently
-`src/openreading/schemas/adapter-descriptor.v0.8.json`. Bump the constant and this line
+`src/openreading/schemas/adapter-descriptor.v0.9.json`. Bump the constant and this line
 together.
 """
 
@@ -53,9 +53,11 @@ class Provisioning(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     byo_mode: list[
-        Literal["api_key", "cloud_credential", "pip", "container", "weights", "endpoint"]
+        Literal[
+            "api_key", "cloud_credential", "pip", "container", "weights", "endpoint", "executable"
+        ]
     ] = Field(default_factory=list)
-    auth: Literal["none", "api_key", "sigv4", "oauth2", "entra", "gcp_adc"] = "none"
+    auth: Literal["none", "api_key", "sigv4", "oauth2", "entra", "gcp_adc", "cli_managed"] = "none"
 
 
 class CredentialField(BaseModel):
@@ -256,6 +258,8 @@ class AdapterDescriptor(BaseModel):
     protocol_version: int
 
     # Local connection settings participate in replay identity without entering the wire catalog.
+    # An adapter can decline reuse when a serving identity cannot be confirmed before dispatch.
+    _cacheable: bool = PrivateAttr(default=True)
     _profile_base_url: str | None = PrivateAttr(default=None)
     _profile_read_settings: dict[str, str | int] = PrivateAttr(default_factory=dict)
     # The built-in client's factory origin also accepts its saved key when repeated in dotenv.

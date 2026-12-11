@@ -413,7 +413,7 @@ run `chmod 600 .env`. Shell exports take precedence over `.env`, followed by the
 `uv run openreading backends` then shows Reducto as configured without making a paid request.
 
 `uv run openreading setup` guides you through saving keys and choosing the default backends.
-Use `uv run openreading setup --provider` to give an OpenAI-compatible endpoint its own backend name.
+Use `uv run openreading setup --provider` to name a model endpoint or an installed Codex or Claude Code CLI.
 
 Never run `cp .env.example .env`. That file ships `DOCLING_SERVE_URL` and `QWEN_VL_ENDPOINT` with
 values rather than blanks. A copy therefore marks `docling` and `qwen-vl` configured on a machine
@@ -550,7 +550,7 @@ command.
 | **how to build against the response JSON** | [Annotated response and Python consumer](src/openreading/schemas/README.md#understanding-the-response-json), or `uv run openreading help response` |
 | what the shipped example documents contain and where they came from | [`examples/README.md`](examples/README.md) |
 | complete, generously commented `openreading.yaml` files, from simple defaults to composed strategies | [Configuration examples](examples/configs/README.md) |
-| connect a model endpoint or find where a backend gets its key | [Provider profiles](src/openreading/adapters/README.md#provider-profiles), `openreading help setup`, and `openreading help keys` |
+| choose an installed CLI, connect an endpoint or find a backend's credential source | [Provider profiles](src/openreading/adapters/README.md#provider-profiles), `openreading help setup`, and `openreading help keys` |
 | install local engines, enable OCR, and distinguish Docling Slim from Docling Serve | `uv run openreading help local-ocr`, then [local setup walkthrough](src/openreading/adapters/README.md#local-setup-walkthrough) |
 | each backend's variables, runtime location, and env-var precedence rules | [`src/openreading/adapters/README.md`](src/openreading/adapters/README.md), then `uv run python -m pydoc openreading.credentials` |
 | the exact JSON shapes (the contract) | [`src/openreading/schemas/README.md`](src/openreading/schemas/README.md), then the `*.json` files beside it |

@@ -158,6 +158,7 @@ _UNRELEASED = {
     "strategy-config.v0.4.json",
     "strategy-config.v0.5.json",
     "strategy-config.v0.6.json",
+    "strategy-config.v0.7.json",
     # Leaderboard (BL-160) — brand-new family this milestone (not yet byte-frozen):
     "leaderboard-report.v0.1.json",
     # Criticality scoring: per-backend weighted_f1, critical_pass_rate, n_critical_scored and
@@ -171,6 +172,7 @@ _UNRELEASED = {
     "request.v0.3.json",
     "adapter-descriptor.v0.7.json",
     "adapter-descriptor.v0.8.json",
+    "adapter-descriptor.v0.9.json",
     # Pulse (internal/design/liveness.md) — brand-new family + the additive descriptor bump that
     # carries its optional `liveness` block (freeze both at milestone end):
     "liveness-report.v0.1.json",

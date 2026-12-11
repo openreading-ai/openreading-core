@@ -37,7 +37,6 @@ The product spec defines what you get, while the design record defines the propo
 | [`decider-executor.md`](decider-executor.md) | the wire executor behind `DeciderPort` — the real LLM call, the caller's key, offline replay | `decider.product-spec.md` |
 | [`intent.md`](intent.md) | the intent schema and its routing mechanics | `intent.product-spec.md` |
 | [`run-stats-analytics.md`](run-stats-analytics.md) | run stats and routing analytics over the journal | `run-stats-analytics.product-spec.md` |
-| [`local-cli-providers.md`](local-cli-providers.md) | named model profiles for installed Codex and Claude Code programs | `local-cli-providers.product-spec.md` |
 
 `product/specs/hallucination-detection.product-spec.md` has product intent and no design record
 yet.

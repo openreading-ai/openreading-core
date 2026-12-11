@@ -3,7 +3,7 @@
 A strategy says which backends run, in what order or together, and when to move on. Plain lets
 you write that in eleven words you can hold in your head. It is a dialect, not a second engine:
 the loader (`openreading.strategies.loader.parse_config_raw`) calls `desugar_config` after the
-JSON-Schema gate (`schemas/strategy-config.v0.6.json`) and before `StrategyConfig.model_validate`,
+JSON-Schema gate (`schemas/strategy-config.v0.7.json`) and before `StrategyConfig.model_validate`,
 so the engine, traces, replay, keep-best, caller-scope pruning, and `strategy validate` see only
 the canonical five-node longhand the engine already runs. `openreading strategy show <name>` prints
 a user strategy's body AS WRITTEN — a Plain body prints Plain, a preset prints its vendored
@@ -491,7 +491,7 @@ Design decisions, and the failure each avoids
 * Every Plain construct desugars to existing longhand — one engine, one validator, one trace,
   one replay path. The only engine changes Plain brought were the step gate on parallel steps
   and the `disagreement_over` signal, both available to advanced files too.
-* The grammar lives in `strategy-config.v0.6.json`. A
+* The grammar lives in `strategy-config.v0.7.json`. A
   released schema is byte-frozen, so it is changed by cutting a new version. The change is
   additive, the config `version` const stays 1, and v0.2 validates every v0.1 config.
 * Presets stay vendored in longhand; they carry `intent:`, which Plain cannot spell. The docs

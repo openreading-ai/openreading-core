@@ -946,7 +946,7 @@ def create_app(*, cors_origins: list[str] | None = None):
     _loaded = config.load(None, allow_cwd=False)
     # BL-162: only the deployment file chooses a profile endpoint. Discovery, compilation and
     # dispatch must all see this app's snapshot, even while another app serves requests.
-    profiles = build_profiles(_loaded.providers if _loaded else None)
+    profiles = build_profiles(_loaded.profiles_for(http=True) if _loaded else None)
     with profile_scope(profiles):
         _strategy = _build_strategy_config(_loaded)
     app.state.strategy_config = _strategy.config if _strategy else None

@@ -116,6 +116,8 @@ class BoundedResultCache:
 
 
 def _cache_key(req: OpenReadingRequest, adapter) -> str | None:
+    if not adapter.descriptor._cacheable:
+        return None
     identity = document_identity(req.document)
     if identity is None:
         return None

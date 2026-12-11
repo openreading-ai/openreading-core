@@ -154,6 +154,7 @@ and that output disagree, the output is right and the table needs fixing.
 | `nuextract` | pdf, png, jpg, pptx, odt, txt |
 | `open-ocr` | pdf, png, jpg, gif, webp, tiff, bmp |
 | `<profile>` (`openai-compatible`) | pdf (rasterized), png, jpeg, webp, gif |
+| `<profile>` (`local-cli`) | the original file in a format supported by the installed reader |
 | `pulse` | pdf, docx, pptx, xlsx, png, jpg |
 | `pymupdf` | pdf, xps, epub, mobi, cbz, svg |
 | `qwen-vl` | png, jpg, pdf (rasterized) |
@@ -185,6 +186,7 @@ none means the backend declares no variable of that kind.
 | `nuextract` | hosted_api | `nuextract` | `NUEXTRACT_API_KEY` or `NUMIND_API_KEY` | `NUEXTRACT_BASE_URL` |
 | `open-ocr` | hosted_api | `open-ocr` | `OPENOCR_API_KEY` | `OPENOCR_ENGINE` |
 | `<profile>` (`openai-compatible`) | hosted_api with `key_env`, else self_hosted_model | `http`, plus `pymupdf` for PDF input | the profile's `key_env`, if set | none |
+| `<profile>` (`local-cli`) | framework_loader | installed executable | sign-in managed by CLI | none |
 | `pulse` | hosted_api | `pulse` | `PULSE_API_KEY` | none |
 | `pymupdf` | oss_library | `pymupdf` | none | none |
 | `qwen-vl` | self_hosted_model | `qwen-vl` | `QWEN_VL_ENDPOINT` | `QWEN_VL_API_KEY`, `QWEN_VL_MODEL`, `QWEN_VL_MAX_IMAGES_PER_REQUEST` |
@@ -224,6 +226,7 @@ machine and has nothing to sign up for.
 | `nuextract` | hosted_api | proprietary (open-weight NuExtract 2.0 [MIT 2B/8B] self-hostable via vLLM, different wire protocol, separate adapter) | https://nuextract.ai |
 | `open-ocr` | hosted_api | proprietary | https://open-ocr.com |
 | `<profile>` (`openai-compatible`) | hosted_api with `key_env`, else self_hosted_model | none | the origin of `base_url`, with `key_env` only |
+| `<profile>` (`local-cli`) | framework_loader | none | existing CLI setup |
 | `pulse` | hosted_api | proprietary | https://www.runpulse.com |
 | `pymupdf` | oss_library | AGPL-3.0 | none |
 | `qwen-vl` | self_hosted_model | Apache-2.0 (Qwen3-VL; Qwen2.5-VL per-size) | none |
@@ -305,6 +308,7 @@ Native batch max items is how many documents the vendor's own bulk endpoint acce
 | `nuextract` | none | none | none |
 | `open-ocr` | engine-dependent: 200 (tesseract) / 5-20 (vision LLMs) | none | none |
 | `<profile>` (`openai-compatible`) | none | none | none |
+| `<profile>` (`local-cli`) | none | none | none |
 | `pulse` | none | none | none |
 | `pymupdf` | unbounded | none | none |
 | `qwen-vl` | schema extraction only, 8 images by default (configurable) | none | none |
@@ -359,6 +363,7 @@ that grading enforces, C1 to C11.
 | `nuextract` | `D` | `N` | `D` | `X` | `X` | `D` | `N` |
 | `open-ocr` | `N` | `D` | `X` | `X` | `X` | `X` | `X` |
 | `<profile>` (`openai-compatible`) | `D` | `D` | `X` | `X` | `X` | `X` | `D` |
+| `<profile>` (`local-cli`) | `D` | `D` | `X` | `X` | `X` | `X` | `D` |
 | `pulse` | `D` | `N` | `N` | `N` | `X` | `D` | `D` |
 | `pymupdf` | `N` | `D` | `N` | `N` | `X` | `N` | `X` |
 | `qwen-vl` | `D` | `D` | `D` | `D` | `X` | `D` | `D` |
@@ -376,10 +381,43 @@ the table and that output disagree, the output is right and the table needs fixi
 
 ## Provider profiles
 
-A provider profile gives you a backend for any endpoint that speaks the OpenAI chat API, with no
-adapter code. You name it in the `providers:` block of `openreading.yaml`, and the name becomes a
-backend id for `--backend`, `policy.backends` and strategies.
-Run `openreading setup --provider` for guided setup, or add the entry directly.
+Run `openreading setup --provider` to choose an installed reader or an OpenAI-compatible endpoint.
+A provider profile names the backend and model you want to use for a task.
+You can choose a different profile for each read with `--backend`.
+
+### Installed CLI
+
+Select Codex CLI or Claude Code CLI and enter the model you use with that program.
+The wizard writes the profile to `openreading.yaml` and offers to check the CLI's sign-in.
+
+```yaml
+version: 1
+providers:
+  codex-read:
+    kind: local-cli
+    tool: codex
+    model: your-codex-model
+  claude-read:
+    kind: local-cli
+    tool: claude-code
+    model: sonnet
+```
+
+For example, `openreading parse examples/bank/rfq_ardent_letter_quote.pdf --backend claude-read --schema rfq`
+asks the installed Claude Code CLI to extract the fields in the RFQ schema.
+The CLI chooses how to read the staged file using your existing tools, permissions and sandbox.
+Its tools can access whatever your installation permits, including other files and external services.
+An extraction returns the final values without a change history or verified source pages.
+OpenReading checks those values against your schema and reports any missing or invalid fields.
+
+Choose the profile directly or supply `--config ./openreading.yaml` to enable its chain and strategies.
+An exported `OPENREADING_CONFIG` also selects the configuration. Set `allow_http: true` on a profile
+to make it available to authorized callers when you start `openreading serve`.
+The module `openreading.adapters.local_cli.recipes` explains how to register other installed programs.
+
+### Model endpoint
+
+The same setup command lets you name an endpoint that speaks the OpenAI chat API.
 
 ```yaml
 version: 1
@@ -391,7 +429,7 @@ providers:
     key_env: OPENROUTER_API_KEY
 ```
 
-The `<profile>` rows above are the template every profile fills. `key_env` names the variable
+For an endpoint with an API key, `key_env` names the variable
 that holds the key, and the file never holds the key itself. The key reaches only that profile's
 endpoint. Save it with `openreading keys set openrouter-gpt`, which binds it to
 `https://openrouter.ai`. An exported key is read only when `OPENREADING_PROVIDER_ORIGINS` lists

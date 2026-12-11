@@ -260,7 +260,7 @@ uv run python -m openreading.schemas validate
 ```
 
 ```text
-schemas: request.v0.3.json OK, response.v0.4.json OK, adapter-descriptor.v0.8.json OK, … journal.v0.1.json OK
+schemas: request.v0.3.json OK, response.v0.4.json OK, adapter-descriptor.v0.9.json OK, … journal.v0.1.json OK
 fixtures: 0 checked, 0 invalid
 ```
 
@@ -288,8 +288,8 @@ consumer gets. The adapter-descriptor family validates a descriptor.
 |---|---|---|---|---|
 | request | `request.v0.3.json` | `REQUEST_SCHEMA_FILE` | `validate_request` | optional `schema_version` const `"0.3"` |
 | response | `response.v0.4.json` | `RESPONSE_SCHEMA_FILE` | `validate_response` | required `schema_version` const `"0.4"` |
-| adapter-descriptor | `adapter-descriptor.v0.8.json` | `DESCRIPTOR_SCHEMA_FILE` | `validate_descriptor` | none, filename and `$id` only |
-| strategy-config | `strategy-config.v0.6.json` | `STRATEGY_CONFIG_SCHEMA_FILE` | `validate_strategy_config` | required integer `version` const `1` |
+| adapter-descriptor | `adapter-descriptor.v0.9.json` | `DESCRIPTOR_SCHEMA_FILE` | `validate_descriptor` | none, filename and `$id` only |
+| strategy-config | `strategy-config.v0.7.json` | `STRATEGY_CONFIG_SCHEMA_FILE` | `validate_strategy_config` | required integer `version` const `1` |
 | comparison-report | `comparison-report.v0.2.json` | `COMPARISON_REPORT_SCHEMA_FILE` | `validate_comparison_report` | required `schema_version` const `"0.2"` |
 | batch-result | `batch-result.v0.2.json` | `BATCH_RESULT_SCHEMA_FILE` | `validate_batch_result` | required `schema_version` const `"0.2"` |
 | corpus-report | `corpus-report.v0.1.json` | `CORPUS_REPORT_SCHEMA_FILE` | `validate_corpus_report` | required `schema_version` const `"0.1"` |

@@ -139,7 +139,7 @@ from openreading.adapters.registry import (
 )
 from openreading.batch.runner import MAX_BATCH_JOBS
 from openreading.batch.sources import DEFAULT_MAX_ITEMS
-from openreading.config import LoadedFile
+from openreading.config import ConfigError, LoadedFile
 from openreading.config import apply as apply_config
 from openreading.config import load as _read_config_file
 from openreading.credentials import (
@@ -206,6 +206,7 @@ _REMOVED_KWARGS = {
 
 def _load_config_file(
     config: str | os.PathLike[str] | dict | LoadedFile | None,
+    backend: str | None = None,
 ) -> LoadedFile | None:
     """`openreading.config.load`, then scope the file's provider profiles to this call.
 
@@ -215,7 +216,14 @@ def _load_config_file(
     point's `_scoped_profiles` wrapper restores the context when the call returns.
     """
     loaded = _read_config_file(config)
-    set_call_profiles(loaded.providers if loaded is not None else None)
+    profiles = loaded.profiles_for(backend) if loaded is not None else {}
+    if loaded and loaded.discovered and backend in (None, "strategy:none"):
+        chain = (loaded.policy or {}).get("backends", [])
+        if any(name in loaded.providers and name not in profiles for name in chain):
+            raise ConfigError(
+                "Select the installed reader with --backend or pass --config explicitly to use this local CLI chain."
+            )
+    set_call_profiles(profiles)
     return loaded
 
 
@@ -1010,7 +1018,7 @@ def run(
         backend = f"strategy:{strategy}"
     # The file is read on every path so a null backend can resolve its configured chain. The
     # strategy half is built only when a strategy could engage through null or `strategy:`.
-    loaded = _load_config_file(config)  # CLI/Python discover cwd, and None uses built-in defaults.
+    loaded = _load_config_file(config, backend)
     strategy_file = None
     if backend is None or backend.startswith(_STRATEGY_PREFIX):
         from openreading.strategies.loader import build_config
@@ -1224,7 +1232,7 @@ def run_batch(
     # isolated into that item's `error` and never raised (M6) — correct for a document that could
     # not be read, wrong for a policy the operator mistyped, which would otherwise come back as N
     # identical item errors and a zero exit instead of one refusal.
-    loaded = _load_config_file(config)
+    loaded = _load_config_file(config, backend if strategy is None else None)
 
     if env_file:
         load_dotenv(env_file)

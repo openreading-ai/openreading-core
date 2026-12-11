@@ -23,10 +23,6 @@ Two capabilities are OPTIONAL and sit beside the 8: native batch (`NativeBatchAd
 liveness probe (`LivenessProbeAdapter`). Both default to "not supported"; an adapter that ignores
 them is complete and correct -- you never have to implement either.
 
-Known gaps
-----------
-- `design/local-cli-providers.md` proposes reading documents through installed Codex and Claude Code CLIs.
-
 0. Bootstrap: run the generator, then read these files first (in this order)
 -----------------------------------------------------------------------------
 Run `uv run python scripts/new_adapter.py <slug> --template <existing-slug> --type <type>` -- a
@@ -194,7 +190,7 @@ Client: a `Protocol` + a real httpx class.
   `secret=False`, so a non-secret in the wrong bucket is a red build. Entirely ambient auth (ADC,
   a boto3 profile) may declare an empty `credentials_spec`. The env broker handles the
   `OPENREADING_<SLUG>_<KEY>` override form automatically -- do not hand-roll env reading.
-  DECISIONS D-v2-6.1a: the kit demands a spec whenever the backend is PROVISIONED (`auth != none`
+  DECISIONS D-v2-6.1a: the kit demands a spec whenever the backend is PROVISIONED (broker-managed authentication
   or an endpoint/container `byo_mode`) -- docling and qwen-vl run on your own hardware and still
   need an endpoint URL, so "runs locally" and "needs env config" are orthogonal. D-v2-6.1b: IAM keypairs and ADC are `byo_mode="cloud_credential"`, not
   `api_key`; `byo_mode` is a coarse hint, `credentials_spec` is the per-key truth.

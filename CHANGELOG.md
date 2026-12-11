@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased installed CLI providers
+
+### Added
+
+- `openreading setup --provider` adds Codex and Claude Code profiles with the model you choose for each task.
+- `strategy-config.v0.7` adds `local-cli` profiles and their optional per-profile HTTP opt-in.
+- `adapter-descriptor.v0.9` identifies executable provisioning and authentication managed by the installed CLI.
+
 ## Unreleased criticality scoring
 
 ### Added

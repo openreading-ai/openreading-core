@@ -6,7 +6,7 @@ installed — the router reads only the static descriptors.
 Provider profiles join the catalog at run time. A provider profile is a named backend defined in
 the `providers:` block of `openreading.yaml` (grammar in `openreading.config`).
 `install_profiles(mapping)` validates that block and replaces the process's profile set with it,
-and each profile becomes one `openreading.adapters.openai_compatible` instance under its own id.
+and each profile becomes an endpoint or local CLI adapter under its own id.
 `known_backends()` is the catalog every surface reads: the built-ins, then the installed
 profiles. `make_adapter` and `build_registry` read it too, so the router resolves a profile like
 any other id and never needs to know one is a profile.
@@ -48,6 +48,7 @@ from openreading.adapters.llamaparse import (
     LlamaParseCostEffectiveAdapter,
     LlamaParseFastAdapter,
 )
+from openreading.adapters.local_cli import LocalCLIAdapter, LocalProfile
 from openreading.adapters.mistral_ocr import MistralOCRAdapter
 from openreading.adapters.nuextract import NuExtractAdapter
 from openreading.adapters.open_ocr import OpenOCRAdapter
@@ -87,31 +88,28 @@ BUILTIN_ADAPTERS: dict[str, Callable[[], BackendAdapter]] = {
 
 # Replaced wholesale by `install_profiles`, never mutated in place, so a reader that took the
 # dict before an install keeps a consistent snapshot.
-_PROFILES: dict[str, ProviderProfile] = {}
+Profile = ProviderProfile | LocalProfile
+_PROFILES: dict[str, Profile] = {}
 
 # One library call's own set. None (the default) defers to `_PROFILES`, and `{}` means no profile.
-_CALL_PROFILES: ContextVar[dict[str, ProviderProfile] | None] = ContextVar(
+_CALL_PROFILES: ContextVar[dict[str, Profile] | None] = ContextVar(
     "openreading_call_profiles", default=None
 )
 
 
-def build_profiles(providers: Mapping[str, Mapping[str, Any]] | None) -> dict[str, ProviderProfile]:
+def build_profiles(providers: Mapping[str, Mapping[str, Any]] | None) -> dict[str, Profile]:
     """Build an independent snapshot of the validated provider profiles in a configuration."""
     from openreading.config import validate_providers  # lazy: config reads this module lazily
 
     validated = validate_providers(dict(providers) if providers is not None else None)
-    return {
-        name: ProviderProfile(
-            name=name,
-            base_url=p["base_url"],
-            model=p["model"],
-            key_env=p.get("key_env"),
-            reasoning_effort=p.get("reasoning_effort"),
-            pdf_dpi=p.get("pdf_dpi", 150),
-            timeout_s=p.get("timeout_s", 300),
-        )
-        for name, p in validated.items()
-    }
+    profiles: dict[str, Profile] = {}
+    for name, entry in validated.items():
+        options = {k: v for k, v in entry.items() if k not in {"kind", "allow_http"}}
+        if entry["kind"] == "local-cli":
+            profiles[name] = LocalProfile(name=name, **options)
+        else:
+            profiles[name] = ProviderProfile(name=name, **options)
+    return profiles
 
 
 def install_profiles(providers: Mapping[str, Mapping[str, Any]] | None) -> None:
@@ -128,20 +126,20 @@ def install_profiles(providers: Mapping[str, Mapping[str, Any]] | None) -> None:
 
 def set_call_profiles(
     providers: Mapping[str, Mapping[str, Any]] | None,
-) -> Token[dict[str, ProviderProfile] | None]:
+) -> Token[dict[str, Profile] | None]:
     """Give the current context its own profile set, validated like `install_profiles`. `None`
     or `{}` means no profile, whatever the process set holds. Pass the returned token to
     `reset_call_profiles` when the call ends."""
     return _CALL_PROFILES.set(build_profiles(providers))
 
 
-def reset_call_profiles(token: Token[dict[str, ProviderProfile] | None]) -> None:
+def reset_call_profiles(token: Token[dict[str, Profile] | None]) -> None:
     """Restore the profile set the context had before `set_call_profiles` returned `token`."""
     _CALL_PROFILES.reset(token)
 
 
 @contextmanager
-def profile_scope(profiles: dict[str, ProviderProfile]) -> Iterator[None]:
+def profile_scope(profiles: dict[str, Profile]) -> Iterator[None]:
     """Use an application-owned snapshot for every catalog read within the current request."""
     token = _CALL_PROFILES.set(profiles)
     try:
@@ -150,12 +148,12 @@ def profile_scope(profiles: dict[str, ProviderProfile]) -> Iterator[None]:
         _CALL_PROFILES.reset(token)
 
 
-def installed_profiles() -> dict[str, ProviderProfile]:
+def installed_profiles() -> dict[str, Profile]:
     """A copy of the process-wide provider profiles, by backend id."""
     return dict(_PROFILES)
 
 
-def active_profiles() -> dict[str, ProviderProfile]:
+def active_profiles() -> dict[str, Profile]:
     """A copy of the profiles this context resolves: the call's own set, else the process set."""
     scoped = _CALL_PROFILES.get()
     return dict(_PROFILES if scoped is None else scoped)
@@ -167,7 +165,10 @@ def known_backends() -> dict[str, Callable[[], BackendAdapter]]:
     `BUILTIN_ADAPTERS`, wherever the question is "which ids exist here"."""
     known: dict[str, Callable[[], BackendAdapter]] = dict(BUILTIN_ADAPTERS)
     for name, profile in active_profiles().items():
-        known[name] = partial(OpenAICompatibleAdapter, profile)
+        if isinstance(profile, LocalProfile):
+            known[name] = partial(LocalCLIAdapter, profile)
+        else:
+            known[name] = partial(OpenAICompatibleAdapter, profile)
     return known
 
 

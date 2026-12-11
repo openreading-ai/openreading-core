@@ -1,0 +1,25 @@
+# Each entry supplies argument tokens for a direct process launch.
+codex:
+  executable: codex
+  transport: codex
+  version_args: [--version]
+  status_args: [login, status]
+  args: [--no-daemon, exec, --ephemeral, --skip-git-repo-check, --json, --model, '{model}']
+  effort_args: [-c, 'model_reasoning_effort="{effort}"']
+  schema_args: [--output-schema, '{schema_file}']
+claude-code:
+  executable: claude
+  transport: claude
+  version_args: [--version]
+  status_args: [auth, status, --json]
+  args:
+    - --print
+    - --model
+    - '{model}'
+    - --output-format
+    - json
+    - --permission-prompts
+    - none
+    - --no-session-persistence
+  effort_args: [--effort, '{effort}']
+  schema_args: [--json-schema, '{schema}']

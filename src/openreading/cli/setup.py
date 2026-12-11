@@ -1,9 +1,9 @@
-"""`openreading setup`: a guided wizard that gets a hosted backend working without editing a file.
+"""`openreading setup`: a guided wizard that gets a backend working without editing a file.
 
 You pick backends from a list, paste each key into a hidden prompt, and see a ✓ or ✗ after every
 step. The wizard saves keys to your OS keychain, offers one liveness probe per backend, and offers
 to add what worked to `policy.backends` in `openreading.yaml`. A second path adds an LLM provider,
-which is any endpoint that speaks the OpenAI chat API, as a named backend. The user-facing chapter
+either an installed CLI with its own sign-in or an OpenAI-compatible endpoint. The user-facing chapter
 is the `setup` section of the `openreading.cli` docstring.
 
 A thin wizard over the other commands
@@ -86,7 +86,7 @@ from openreading import config, keychain
 from openreading.adapters.registry import install_profiles, known_backends, make_adapter
 from openreading.cli import keys as keys_cli
 from openreading.credentials import EnvCredentialBroker, keychain_account
-from openreading.readiness import backend_readiness, primary_secret_env
+from openreading.readiness import auth_rejected_hint, backend_readiness, primary_secret_env
 from openreading.types.descriptor import AdapterDescriptor
 from openreading.types.liveness import LivenessStatus
 
@@ -99,7 +99,7 @@ _FORCE_TERMINAL: bool | None = None
 EPILOG = """\
 Examples:
   openreading setup                  # pick backends, save keys, test them
-  openreading setup --provider       # add an OpenAI-compatible endpoint
+  openreading setup --provider       # choose a CLI or model endpoint
   openreading setup --config ~/proj/openreading.yaml
 
 Enter always means the safe choice: skip, keep, or no. Keys go to your OS
@@ -122,13 +122,13 @@ def add_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser)
         "setup",
         parents=[common],
         help="a guided setup: pick backends, save their keys, test them",
-        description="Get a hosted backend working without editing a file: pick backends, "
+        description="Get a backend working without editing a file: pick backends, "
         "save each key to your OS keychain, test it, and add it to openreading.yaml.",
     )
     p.add_argument(
         "--provider",
         action="store_true",
-        help="go straight to adding an LLM provider (any OpenAI-compatible endpoint)",
+        help="add an installed Codex or Claude Code CLI, or an OpenAI-compatible endpoint",
     )
     p.add_argument(
         "--config",
@@ -501,7 +501,10 @@ class _Wizard:
         ready = []
         for slug, factory in known_backends().items():
             adapter = factory()
-            if keys_cli._secret_fields(adapter.descriptor):
+            if (
+                keys_cli._secret_fields(adapter.descriptor)
+                or adapter.descriptor.provisioning.auth == "cli_managed"
+            ):
                 continue
             if backend_readiness(adapter, broker=broker).ready:
                 ready.append(slug)
@@ -603,7 +606,11 @@ class _Wizard:
         slug = desc.id
         keyed = bool(saved_names)
         what = "the key" if keyed else "it"
-        if not self.ask.confirm(f"Test {what} now? This makes one small request.", default=False):
+        prompt = f"Test {what} now? This makes one small request."
+        local = desc.provisioning.auth == "cli_managed"
+        if local:
+            prompt = "Check the installed program's sign-in now?"
+        if not self.ask.confirm(prompt, default=False):
             self.out.note(f"- {slug} {'saved, ' if keyed else ''}not tested")
             return UNTESTED, "saved, not tested" if keyed else "not tested"
         try:
@@ -617,6 +624,9 @@ class _Wizard:
             return FAILED, "not tested"
         detail = (report.detail or "").strip()
         if report.status is LivenessStatus.LIVE:
+            if local:
+                self.out.ok(f"{slug} reports an active sign-in.")
+                return OK, "signed in"
             self.out.ok(keys_cli.live_probe_message(desc, report))
             return (
                 OK,
@@ -630,6 +640,9 @@ class _Wizard:
             )
             return UNTESTED, "saved, not tested"
         if report.status is LivenessStatus.UNAUTHORIZED:
+            if local:
+                self.out.fail(auth_rejected_hint(slug, desc))
+                return FAILED, "sign-in needed"
             var = primary_secret_env(desc) or "its key"
             self.out.fail(f"{slug} rejected the key. Check {var}.")
             return FAILED, "key rejected"
@@ -659,32 +672,44 @@ class _Wizard:
     def add_provider(self) -> str | None:
         self.out.line()
         self.out.heading("Add an LLM provider")
-        self.out.note("Any endpoint that speaks the OpenAI chat API works.")
-        self.out.note("A starting point fills in a URL and a key variable for you to check.")
-        value = self.ask.select(
-            "Starting point?", [(p.value, p.title) for p in PRESETS], PRESETS[0].value
-        )
-        preset = next(p for p in PRESETS if p.value == value)
-        base_url = self.ask.text("Base URL", default=preset.base_url).strip()
-        if not base_url:
-            self.out.fail("No base URL given. No provider was added.")
-            return None
-        key_env = self.ask.text(
-            "Key variable (blank when the endpoint needs no key)", default=preset.key_env
-        ).strip()
+        local_choices = [("codex", "Codex CLI"), ("claude-code", "Claude Code CLI")]
+        choices = [(p.value, p.title) for p in PRESETS if self.label or not p.key_env]
+        choices.extend(local_choices)
+        value = self.ask.select("Starting point?", choices, choices[0][0])
+        if value in dict(local_choices):
+            self.out.note(
+                "The installed CLI uses its own sign-in and may send files to its model provider."
+            )
+            profile = {"kind": "local-cli", "tool": value}
+            default_name = f"{value}-read"
+        else:
+            preset = next(p for p in PRESETS if p.value == value)
+            base_url = self.ask.text("Base URL", default=preset.base_url).strip()
+            if not base_url:
+                self.out.fail("No base URL given. No provider was added.")
+                return None
+            key_env = self.ask.text(
+                "Key variable (blank when the endpoint needs no key)", default=preset.key_env
+            ).strip()
+            profile = {"kind": "openai-compatible", "base_url": base_url}
+            if key_env:
+                if not self.label:
+                    self.out.fail(
+                        "This endpoint needs a key. Enable the OS keychain before saving it."
+                    )
+                    return None
+                profile["key_env"] = key_env
+            default_name = preset.value if preset.value != "other" else "my-llm"
         model = self.ask.text("Model id, as the provider names it").strip()
         if not model:
             self.out.fail("No model given. No provider was added.")
             return None
-        profile = {"kind": "openai-compatible", "base_url": base_url, "model": model}
-        if key_env:
-            profile["key_env"] = key_env
+        profile["model"] = model
         try:
             config.validate_providers({"candidate": profile})
         except config.ConfigError as e:
             self.out.fail(f"{_why(e)}. No provider was added.")
             return None
-        default_name = preset.value if preset.value != "other" else "my-llm"
         while True:
             name = self.ask.text("Backend name for this provider", default=default_name).strip()
             if not name:
@@ -756,7 +781,9 @@ class _Wizard:
         for r in self.rows:
             desc = make_adapter(r.slug).descriptor
             source = next((s for _, s in broker.secret_sources(desc) if s != "missing"), "-")
-            if not keys_cli._secret_fields(desc):
+            if desc.provisioning.auth == "cli_managed":
+                source = "CLI"
+            elif not keys_cli._secret_fields(desc):
                 source = "no key"
             mark = _MARK[r.state]
             self.out.line(f"  {mark} {r.slug:<{width}}  {source:<9}  {r.outcome}")
@@ -812,9 +839,10 @@ class _Wizard:
 
     def run(self, provider_only: bool) -> int:
         self.out.heading("OpenReading setup")
-        self.out.line(
-            f"Keys are saved to the {self.label}. Your shell and .env still take priority."
-        )
+        if self.label:
+            self.out.line(
+                f"Keys are saved to the {self.label}. Your shell and .env still take priority."
+            )
         broker = EnvCredentialBroker()
         fallback = self._ready_without_key(broker)
         if provider_only:
@@ -836,7 +864,10 @@ class _Wizard:
             for slug, desc in keyed.items():
                 choices.append((slug, f"{slug:<{width}}  {self._status(broker, desc)}"))
             choices.append(
-                (PROVIDER_CHOICE, "Add an LLM provider (OpenAI, OpenRouter, Groq, Ollama, ...)")
+                (
+                    PROVIDER_CHOICE,
+                    "Add an LLM provider (Codex, Claude Code, OpenAI, OpenRouter, ...)",
+                )
             )
             self.out.line()
             picked = self.ask.checkbox("Which backends do you want to set up?", choices) or []
@@ -850,7 +881,11 @@ class _Wizard:
         good = [r.slug for r in self.rows if r.state == OK]
         untested = [r.slug for r in self.rows if r.state == UNTESTED]
         self.out.line()
-        if wrote_policy:
+        if wrote_policy and any(
+            make_adapter(r.slug).descriptor.provisioning.auth == "cli_managed" for r in self.rows
+        ):
+            self.out.line(f'Next: openreading parse FILE --config "{self.shown}" --no-strategy')
+        elif wrote_policy:
             self.out.line("Next: openreading parse FILE")
         elif good:
             self.out.line(f"Next: openreading parse FILE --backend {good[0]}")
@@ -904,8 +939,10 @@ def cmd_setup(args) -> int:
     try:
         label = keychain.backend_name()
     except keychain.KeychainUnavailable as e:
-        _err(str(e))
-        return 2
+        if not args.provider:
+            _err(str(e))
+            return 2
+        label = ""
     try:
         target, shown = _target(args.config)
         if target.exists():

@@ -58,7 +58,9 @@ HTTP status codes
 API keys come from ``OPENREADING_API_KEYS``. Optional backend scopes come from
 ``OPENREADING_API_KEY_SCOPES`` and can only narrow access. The server resolves backend keys
 from its environment and, with ``--keychain``, the OS keychain. Request bodies never carry
-credential values.
+credential values. An installed CLI profile requires ``allow_http: true`` in
+the deployment configuration before the server registers it. Readers use the
+server operator's tools, sign-in and permissions for each accepted document.
 
 The process binds to ``127.0.0.1:8787`` by default. CORS is disabled unless the operator supplies
 an origin. Body, batch, compare, and job-store limits are defined and documented in
