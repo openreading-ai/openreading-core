@@ -103,14 +103,21 @@ and [Linux limits](https://man7.org/linux/man-pages/man2/execve.2.html)
 
 - **Codex.** Start `exec --ephemeral --skip-git-repo-check --sandbox read-only` with stdin
   instructions, ordered `--image` attachments, `--output-schema`, `--output-last-message`
-  and `--json`. Check the route before launching with image paths. Read the installed feature
-  names from `codex features list`. Its on/off column can reflect user settings skipped by
-  the read. Pass a recipe `--disable` pair to the actual read for **every** catalog name
-  outside the reviewed set, including names shown off and `daemon_auto_start`. Refuse if
-  enumeration is incomplete or a required disable cannot take effect. Check MCP, external instructions,
-  search and other tool surfaces separately. Exclude `--trust`. Any tool item or unknown
-  action in the stream terminates the process. Require a successful terminal result.
-  [Codex execution](https://learn.chatgpt.com/docs/non-interactive-mode) and [permissions](https://learn.chatgpt.com/docs/permissions)
+  and `--json`. Check the route before launching with image paths. Read names and stages
+  from `codex features list`. Its on/off column can reflect user settings skipped by the read.
+  Omit `--disable` for entries marked `removed` and review their built-in behavior for the
+  installed version. In 0.177.1, `resize_all_images` is fixed image preparation and can stay on.
+  For other stages, pass `--disable` for every unapproved feature, including features shown
+  off and `daemon_auto_start`. Refuse if the catalog is incomplete or an unapproved capability
+  could remain available. In 0.177.1, `unified_exec` and `daemon_updates` also stay on.
+  That release checks `shell_tool` before registering shell tools and runs local `exec`
+  with an in-process app server. Verify the recipe's offered tools and process tree.
+  Check MCP, external instructions, search and other tool surfaces separately. Exclude
+  `--trust`. Any tool item or unknown action terminates the process. Require terminal success.
+  [Codex execution](https://learn.chatgpt.com/docs/non-interactive-mode), [permissions](https://learn.chatgpt.com/docs/permissions),
+  [0.177.1 feature definitions](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/features/src/lib.rs#L449),
+  [shell tool registration](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/src/tools/spec_plan.rs#L1370)
+  and [local exec startup](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/exec/src/lib.rs#L1098)
 - **Claude Code.** Use `--print --safe-mode --tools "" --strict-mcp-config`,
   `--permission-mode dontAsk --permission-prompts none --no-session-persistence`, and a short
   `--system-prompt`. Send image bytes through stream-JSON stdin. Use verbose stream-JSON
@@ -310,10 +317,11 @@ Positive fixtures cover complementary object properties with null placeholders, 
 items, and a local timestamp completed by a later numeric offset. Assert every contributing
 ID in the `refines` result and no supersession warning. Each allowed quote fold must match
 without `field_quote_unmatched`. Changing `±0.010` to `±0.01` must still emit that warning.
-Check the actual Codex
-argv disables a catalog feature marked off by user configuration. Reject literal headers
-and a dotenv-only `env_key` before spawn. Verify the page limit at one, above the recipe
-maximum and with a nonpositive value.
+Check that Codex argv disables an unapproved active feature even when user configuration
+shows it off. A fixture with fixed image preparation must pass without a disable switch for
+it. A fixture that still exposes shell tools must refuse before document delivery. Reject
+literal headers and a dotenv-only `env_key` before spawn. Verify the page limit at one,
+above the recipe maximum and with a nonpositive value.
 
 **Delivery.** Cover route changes, machine-only exceptions, supervision, serialized refresh,
 cache identity, the last page of a 40-page input, existing surfaces, conformance and the
