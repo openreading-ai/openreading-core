@@ -1,13 +1,17 @@
 # Read documents with an installed CLI
 
-Proposed revision 5 on `feat/local-cli-providers`, based on `feat/visual-document-reading`
-at `94c28bd`. Implementation starts after approval.
+This proposal for installed CLI backends on `feat/local-cli-providers` awaits approval before implementation begins.
 
-## Choose a reader for the task
+A backend is the reader that processes the document you submit to OpenReading.
+Choose an installed Codex or Claude Code CLI and model in your YAML configuration.
+The CLI receives your selected files, instructions and requested schema in the same session.
+It decides how to inspect the material using its own tools and permissions.
 
-A backend is a program OpenReading uses to read a document. Name the installed CLI and
-model in a YAML profile. Select that profile by name from the CLI, Python or a strategy.
-Replace `YOUR_CODEX_MODEL_ID` with the model you already use in Codex.
+## Choose a model for each task
+
+A profile names a backend and the model you want it to use.
+You can select a different profile for each task, even when both profiles use the same CLI.
+Replace `YOUR_CODEX_MODEL_ID` with an identifier your installed Codex CLI can use for the task.
 
 ```yaml
 version: 1
@@ -29,36 +33,20 @@ policy:
   backends: [codex-read, claude-read]
 ```
 
-This command asks the detailed reader to keep each quantity break with its part.
+This example selects the detailed reader and asks it to keep each quantity break with its part.
 
 ```sh
 openreading parse examples/bank/rfq_ardent_letter_quote.pdf --config ./openreading.yaml \
   --backend detailed-read --schema rfq --extract "Keep each quantity break with its part."
 ```
 
-To use the configured order, keep `--config ./openreading.yaml`. Replace
-`--backend detailed-read` with `--no-strategy`. A discovered project file alone cannot
-enroll your sign-in. You can supply your own schema or use `--extract` alone for the generic schema.
+Use `--no-strategy` in place of `--backend detailed-read` to use the configured backend order.
+Supply your own schema or use `--extract` alone to use the generic schema.
 
-## What to expect from a run
+## What you get back
 
-`openreading setup --provider` shows where content can go and which credentials the CLI
-uses. That includes any mandatory company exporter. Expected destinations stay in private
-operator settings. A mismatch stops the read. An unconfirmed route detail requires explicit
-acceptance in local setup. An expired login identifies the credentials to repair.
-
-The model gets the full selection in one call when it fits. To force one page per group,
-set `max_pages_per_group: 1` under the chosen YAML profile. Each group sees earlier
-observations, and a final pass connects facts across pages.
-
-The agreement's payment deadline on page one and currency on page four belong to one
-`payment_terms` object. Completing that object emits no warning. An amendment replacing
-60 days with 45 makes 45 current wherever its page appears. The optional raw result
-links the earlier term to the replacement and its passage. An explicit cancellation removes
-the affected field or line item and emits `field_superseded`. A cancellation without a
-supporting passage leaves the old value visible in a partial result. Revisions applying
-to different sheets both remain visible. A batch returns one result per file.
-
-Both CLIs must return the expected payment terms, part quantities and drawing revisions
-in three fresh runs of each whole-document and forced split case. Whole-record scores
-are tracked alongside those field checks. [Technical design](../../design/local-cli-providers.md)
+The CLI runs unattended with its existing sign-in and its configured sandbox where supported.
+OpenReading returns the usual parse or extraction response and checks extracted fields against your schema.
+A batch gives you one response for each file the selected reader processes.
+If the CLI needs a new login, the result names the affected profile and explains what needs attention.
+[Technical design](../../design/local-cli-providers.md)
