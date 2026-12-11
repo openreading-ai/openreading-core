@@ -1,6 +1,6 @@
 # Local CLI provider profiles
 
-Proposed revision 3 on `feat/local-cli-providers`, based on `feat/visual-document-reading` at
+Proposed revision 4 on `feat/local-cli-providers`, based on `feat/visual-document-reading` at
 `94c28bd`. Implementation starts after approval. [Product spec](../product/specs/local-cli-providers.product-spec.md)
 
 ## One reading path
@@ -35,7 +35,7 @@ scope. The fixed local-document MCP profile retains its current scope.
 Before invoking a CLI that loads settings, inspect the active user, profile and managed
 configuration, including settings-injected environment values. Each recipe accepts only
 reviewed keys and values for routing, authentication or settings with no effect on content
-access. Setup lists other key names and their sources. Use just the reviewed settings or
+access. Setup lists other key names and their sources. Use only the reviewed settings or
 refuse with the setting that prevents a safe launch. This check covers each configured
 recipient of instructions, document content or answers, including proxies, callbacks and exporters.
 
@@ -47,8 +47,10 @@ recipient of instructions, document content or answers, including proxies, callb
 For Codex installations with extra settings, test `exec --ignore-user-config` with the
 existing credential store. Pass `-c 'model_provider="corp"'` and reconstruct the selected
 `model_providers.corp` definition using reviewed keys such as `base_url`, `wire_api` and
-`env_key`. Preserve applicable route and effort overrides. Keep credential values out of
-argv. The installed help describes `-c` as a legacy override. Prove this combination reaches
+`env_key`. Refuse literal `http_headers` in this launch so their values never enter argv.
+Forward the variable named by `env_key` only when the operator exported it. A missing export
+names the variable and stops the launch. Preserve applicable route and effort overrides.
+The installed help describes `-c` as a legacy override. Prove this combination reaches
 the intended endpoint before shipping it. Use `codex mcp list --json` and
 `codex debug prompt-input` on reviewed settings and harmless input. The prompt command lacks
 `-m`, `--sandbox` and `--ignore-user-config`. Login status and doctor also lack the full read
@@ -101,9 +103,11 @@ and [Linux limits](https://man7.org/linux/man-pages/man2/execve.2.html)
 
 - **Codex.** Start `exec --ephemeral --skip-git-repo-check --sandbox read-only` with stdin
   instructions, ordered `--image` attachments, `--output-schema`, `--output-last-message`
-  and `--json`. Check the route before launching with image paths. Run `codex features list`
-  with the recipe's feature switches. Disable tool-capable features and pass `--disable daemon_auto_start`.
-  Refuse every enabled feature outside the reviewed set. Check MCP, external instructions,
+  and `--json`. Check the route before launching with image paths. Read the installed feature
+  names from `codex features list`. Its on/off column can reflect user settings skipped by
+  the read. Pass a recipe `--disable` pair to the actual read for **every** catalog name
+  outside the reviewed set, including names shown off and `daemon_auto_start`. Refuse if
+  enumeration is incomplete or a required disable cannot take effect. Check MCP, external instructions,
   search and other tool surfaces separately. Exclude `--trust`. Any tool item or unknown
   action in the stream terminates the process. Require a successful terminal result.
   [Codex execution](https://learn.chatgpt.com/docs/non-interactive-mode) and [permissions](https://learn.chatgpt.com/docs/permissions)
@@ -126,9 +130,13 @@ Use existing retry categories and bounded, redacted diagnostics. Reads never wai
 
 ## What the model sees
 
-Every call identifies total page count, original selection, group number and count, and the
-pages actually supplied. Label every attachment in order with its page, view, tile extent
-and rotation. Include the available native text. Absence refers to the covered selection.
+An optional positive integer `max_pages_per_group` on a local CLI profile can lower the
+recipe's page limit. Use the smaller of the two limits. Omission uses the recipe maximum.
+Setting `max_pages_per_group: 1` on that profile forces one source page per group.
+Pixel, attachment and context limits still apply. Every call identifies total page count,
+original selection, group number and count, and the pages actually supplied.
+Label every attachment in order with its page, view, tile extent and rotation.
+Include the available native text. Absence refers to the covered selection.
 
 Reuse the branch's rotation-aware rendering. When a page rendered at `pdf_dpi` exceeds a
 recipe image dimension, send an overview and overlapping grid tiles. Budget pages, images,
@@ -161,31 +169,40 @@ Report a replaced value with its source and the passage giving its replacement p
 If different values still apply, report each with its source. Omit an absent or illegible
 field even when the finished schema requires it. A later page alone establishes no precedence.
 
-An observation carries its field, native JSON value, source page or view, and a short
-verbatim quote. Use singleton enums for known names and nullable, closed properties for
-declared nested objects. Keep `general_tolerances.linear` as an array. Reserve `value_json`
-for open maps. Assign stable IDs from group and row ordinal, including item ordinal for
-array fragments. In a single reply the model can reference rows by ordinal. Check page
-membership and match quotes against native text on that page, allowing whitespace differences
-for matching only. Flag mismatches and discard invalid page attributions. For scans, record
-a model-reported quote or mark it unavailable for a visual fact. Page and quote alone do
-not establish a field citation.
+Record declared objects by property path, recursively, including properties inside array
+items. Properties read from different pages use separate source rows even in one model call.
+Each non-null observation has a native value, source page or view, short verbatim
+quote and ID scoped by group, row, item occurrence and path. A wire null means unobserved.
+It cannot erase an earlier value. Zero and false remain values. Use singleton enums for
+known names and closed, nullable properties in the wire schema. Keep declared arrays as
+arrays and reserve `value_json` for open maps. Single replies can reference a row by
+ordinal and the property or item within it. A group can report an incomplete scalar
+fragment. Check the field's format once its parts are assembled.
 
-The single reply or final split decision accounts for every observation. Each value contributes
-to the current record or is marked superseded with its replacement ID and supporting passage.
-A change inside an object identifies its property path. When an amendment changes 60 days
-to 45, the payment frequency can remain quarterly. Validate IDs, value preservation and
-replacement links before applying response v0.4 section 4.6. A missing observation or
-unsupported replacement leaves the unresolved values visible and the result partial.
-Retain superseded rows and source pages in requested `backend_raw`. Emit `field_superseded`
-even when raw output is off.
+Check new observations against pages actually sent in their group. Match quotes on their
+source page by folding whitespace, mapping curly quotes and dashes to their plain forms,
+and expanding ligatures. Also try rejoining words hyphenated across a line break. These
+equivalences apply only to matching. Preserve the original quote, page and printed field
+value, including significant zeros. For scans, label a quote model-reported or mark it
+unavailable for a visual fact.
+A page and quote alone do not establish a field citation.
 
-Apply section 4.6 to current values only. Collapse equal scalars and retain their sources.
-Different current revisions become `["B","C"]` in source order. The shared schema check
-flags `critical_field_invalid` for a scalar revision. Join declared array fragments in
-source and item order. Quantities stay inside each part's row. The model can link two
-fragments of the same item by source ID. Preserve duplicate purchases from distinct
-occurrences. Keep uncertain occurrences visible.
+The single reply or final split decision accounts for every observed property in its item.
+
+| Decision | Result |
+|---|---|
+| Current | Keep the observed value. Apply response v0.4 section 4.6 only to current values at the same property path and item. Equal scalars retain all sources. Differing current revisions yield `["B","C"]` in source order and the shared scalar-schema warning `critical_field_invalid`. |
+| `refines` | List all contributing IDs. Complementary properties build one object. For a scalar completion, compare its components to the cited parts. For example, the local clock and numeric offset of a completed timestamp must each match their source. Record the links in requested raw output. A valid refinement emits no warning. |
+| Superseded | Identify the old property ID, the replacement ID at the same path and scope, and the quoted passage and page giving it precedence. Keep the old value and links in requested `backend_raw`. Emit `field_superseded` for that property even when raw output is off. Sibling properties keep their values. |
+
+For example, page one supplies `payment_terms.invoice_due_days` and page four supplies
+`payment_terms.currency`. Build one `payment_terms` object from the observed properties before
+running the shared schema check. Apply the same rule to linked fragments of one RFQ item.
+Join its quantities in source order. Preserve separate item occurrences even when they look
+identical. Before applying section 4.6, verify that every non-null input property survives
+directly, through refinement, or with an evidenced replacement.
+A final scalar must match an observation or be reproducible by its declared refinement.
+Invalid accounting yields a partial result with the supported values.
 
 The shared finalizer owns the response, warnings and `schema_check`. Reject duplicate JSON
 members and nonfinite values. Usable content with malformed field data yields `partial` and
@@ -204,7 +221,7 @@ Reuse requires a resolved serving model exactly equal to the configured string o
 contributing call. Bypass reuse for mixed versions or models, unconfirmed identity or unknown
 credential scope. Router, strategy and journal re-execution share the document and request
 identity, CLI version, recipe digest, verified route, credential scope, model, effort and
-render settings.
+render settings, including the effective page limit.
 
 ## Acceptance after approval
 
@@ -216,18 +233,33 @@ inspection, containment with an existing daemon and whether top-level `--no-daem
 `-a never` reach `exec`. Check Claude's empty tool set, hook events, user `CLAUDE.md` and
 auto-memory. A test sentence must retain its articles with a benign “drop articles” hook
 installed. Swap visibly marked attachments and include progressively smaller markers to
-verify ordering and readable resolution.
+verify ordering and readable resolution. In isolated native profiles, put unique markers in
+the synthetic prompt, document and answer. Keep staging and requested output elsewhere.
+After exit, inspect each CLI's own history, logs, caches and session stores, including
+database records. A marker in CLI-owned state outside designated auth files blocks release
+of that recipe. Keep credential contents out of diagnostics.
 
-**Run each CLI on the same fixtures in both modes.** Use one whole-document call, then force
-one page per group with the same model, effort, schema and instructions. Verify multiple
-nonempty groups and a real final reconciliation. Both results must independently match
-the expected values below and agree with each other. Keep the expected records in the evaluator.
+**Live gates.** Repeat each gated case three times per CLI in each applicable mode, with
+fresh executions and result reuse off. All three must pass. For split cases, compare the
+same input in a whole-document call and with `max_pages_per_group: 1`. Hold the model,
+effort, schema and instructions constant. Verify multiple nonempty groups and the final
+reconciliation. For every gated field, compare each result to its expected value and to
+the other mode. Only the evaluator receives the answer key.
 
 | Example | Acceptance |
 |---|---|
 | RFQ | Match every part and its ordered quantities, including multiplicity. `55335-053` has `[5,250,1000,2500]` and `69669-025` has `[1,100,500]`. The original is one page. Use the same two-page copy in both modes, with a part's quantities continued across the break. |
-| Agreement | The four-page original must return `payment_terms.invoice_due_days == 60` and `payment_terms.payment_frequency == "quarterly"`. Use a short amendment in a test copy to require 45 current, 60 superseded with its page, and quarterly preserved. |
-| Drawing packet | Require both current revisions B and C with their pages, the scalar-schema warning and the qualifying note from sheet three. Check the fine print on the rotated, raster-only D-size sheet two. Read sheets two and three individually. The sheet-three expectation includes `"revision": null`. |
+| Agreement | Require a single `payment_terms` object with `invoice_due_days == 60` and `payment_frequency == "quarterly"` from page one, plus `currency == "USD"` sourced to “Amount (USD)” on page four. Its assembly emits neither `field_superseded` nor `critical_field_invalid` for those terms. |
+| Drawing packet | Sheet one alone gives `finish == "AS MACHINED"`. Sheet three explicitly replaces sheet one's finish with `PASSIVATED`. The full set must return `finish == "PASSIVATED"` with the sheet-one and sheet-three replacement link. Revisions B and C both remain current on their own sheets, with `critical_field_invalid` for revision. Check the fine print on the rotated, raster-only D-size sheet two. Read sheets two and three individually. Sheet three's expectation includes `"revision": null`. |
+
+Use the same one-page amendment before and after the four-page base agreement in two copies.
+Its passage reads “Section 4 is amended to require payment within 45 days of receipt of an
+undisputed invoice.” Both copies must yield 45 current, quarterly and USD preserved, and
+`field_superseded` on `payment_terms.invoice_due_days`. Inspect the raw link from the 60
+observation to the actual 45-day payment observation and match the quoted amendment sentence.
+Check the original, replacement and passage pages against `(2,1,1)` when prepended and
+`(1,5,5)` when appended. A link to the base agreement's separate 45-day dispute negotiation
+period fails this check.
 
 Keep the existing mounting-bracket check on its six labelled fields, including printed spaces
 and the trailing zero in `X.XX = ±0.010`. Check DXF layout references on the packet's DXF
@@ -237,10 +269,31 @@ with `{"typed_fields": record}` and `schema=labelled_schema`. The bracket refere
 `1.0` over six fields. Payment terms and part associations are gated on the named values.
 Dropping an unrelated agreement clause can change the tracked score without failing those terms.
 
-**Offline coverage and delivery.** Start with failing tests and fixture executables. Exercise
-route changes, machine-only exceptions, supervision, serialized refresh, cache identity,
-missing rows, continued arrays and the last page of a 40-page input. Cover the existing
-surfaces, conformance and installed wheel. Use descriptor type `framework_loader`, subprocess
+**Offline validation.** Drive both adapters with fixture executables. Each failure fixture
+includes a valid unrelated field that must survive. In the table, `partial` means
+`status.state == "partial"` and `status.error.code == "backend_validation"`.
+
+| Fixture output | Required response |
+|---|---|
+| Direct value with a quote absent from the cited native-text page | `succeeded` with `field_quote_unmatched` on its path. Mark the quote unverified. It cannot establish a refinement or replacement by itself. |
+| New observation cites a page outside the group | `partial` with `field_page_not_sent` on its path. Drop that observation and attribution. Earlier context can only be referenced by its existing ID. |
+| Link to an unknown ID, or a cycle in a separate fixture | `partial` in each case. Reject the links and retain the supported observations. |
+| Final invoice term of 75 when the only observed term is 60 | `partial`. Drop 75 and preserve 60. Listing source IDs cannot establish an invented value. |
+| Final decision omits the observed currency | `partial`. Preserve the omitted USD at `payment_terms.currency`. |
+| Supersession lacks a supporting passage | `partial`. Keep both unresolved values and emit no `field_superseded` for that path. |
+
+Positive fixtures cover complementary object properties with null placeholders, linked RFQ
+items, and a local timestamp completed by a later numeric offset. Assert every contributing
+ID in the `refines` result and no supersession warning. Each allowed quote fold must match
+without `field_quote_unmatched`. Changing `±0.010` to `±0.01` must still emit that warning.
+Check the actual Codex
+argv disables a catalog feature marked off by user configuration. Reject literal headers
+and a dotenv-only `env_key` before spawn. Verify the page limit at one, above the recipe
+maximum and with a nonpositive value.
+
+**Delivery.** Cover route changes, machine-only exceptions, supervision, serialized refresh,
+cache identity, the last page of a 40-page input, existing surfaces, conformance and the
+installed wheel. Use descriptor type `framework_loader`, subprocess
 implementation, protocol 2, inline execution, executable provisioning, `cli_managed` auth
 and `accepts_url: false`. Ship `strategy-config.v0.7` and `adapter-descriptor.v0.9` with
 their constants, manifests, defaults, compatibility tests, pins and changelog. Update setup,

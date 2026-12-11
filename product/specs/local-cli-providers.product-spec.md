@@ -1,6 +1,6 @@
 # Read documents with an installed CLI
 
-Proposed revision 3 on `feat/local-cli-providers`, based on `feat/visual-document-reading`
+Proposed revision 4 on `feat/local-cli-providers`, based on `feat/visual-document-reading`
 at `94c28bd`. Implementation starts after approval.
 
 ## Choose a reader for the task
@@ -47,12 +47,16 @@ uses. That includes any mandatory company exporter. Expected destinations stay i
 operator settings. A mismatch stops the read. An unconfirmed route detail requires explicit
 acceptance in local setup. An expired login identifies the credentials to repair.
 
-The model gets the full selection in one call when it fits. For a split read, each group
-sees earlier observations, and a final pass connects facts across pages. OpenReading checks
-the result against your schema. An amendment replacing 60 days with 45 makes 45 current.
-The optional raw result retains the earlier term and its source. Revisions applying to
-different sheets both remain visible. A batch returns one result per file.
+The model gets the full selection in one call when it fits. To force one page per group,
+set `max_pages_per_group: 1` under the chosen YAML profile. Each group sees earlier
+observations, and a final pass connects facts across pages.
+
+The agreement's payment deadline on page one and currency on page four belong to one
+`payment_terms` object. Completing that object emits no warning. An amendment replacing
+60 days with 45 makes 45 current wherever its page appears. The optional raw result
+links the earlier term to the replacement and its passage. Revisions applying to different
+sheets both remain visible. A batch returns one result per file.
 
 Both CLIs must return the expected payment terms, part quantities and drawing revisions
-in whole-document and forced split reads. Whole-record scores are tracked alongside those
-field checks. [Technical design](../../design/local-cli-providers.md)
+in three fresh runs of each whole-document and forced split case. Whole-record scores
+are tracked alongside those field checks. [Technical design](../../design/local-cli-providers.md)
