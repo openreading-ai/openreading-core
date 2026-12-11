@@ -23,6 +23,10 @@ Two capabilities are OPTIONAL and sit beside the 8: native batch (`NativeBatchAd
 liveness probe (`LivenessProbeAdapter`). Both default to "not supported"; an adapter that ignores
 them is complete and correct -- you never have to implement either.
 
+Known gaps
+----------
+- `design/local-cli-providers.md` proposes reading documents through installed Codex and Claude Code CLIs.
+
 0. Bootstrap: run the generator, then read these files first (in this order)
 -----------------------------------------------------------------------------
 Run `uv run python scripts/new_adapter.py <slug> --template <existing-slug> --type <type>` -- a
