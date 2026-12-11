@@ -1,14 +1,13 @@
 # Read documents with an installed CLI
 
-Proposed revision 2 on `feat/local-cli-providers`, based on `feat/visual-document-reading`
+Proposed revision 3 on `feat/local-cli-providers`, based on `feat/visual-document-reading`
 at `94c28bd`. Implementation starts after approval.
 
 ## Choose a reader for the task
 
-A backend is a program OpenReading uses to read a document. A provider profile names a
-backend and model in `openreading.yaml`. You can use the same installed program for a quick
-transcription and a more involved reading. Select the profile by name from the CLI, Python
-or a strategy. Replace `YOUR_CODEX_MODEL_ID` with the model you already use in Codex.
+A backend is a program OpenReading uses to read a document. Name the installed CLI and
+model in a YAML profile. Select that profile by name from the CLI, Python or a strategy.
+Replace `YOUR_CODEX_MODEL_ID` with the model you already use in Codex.
 
 ```yaml
 version: 1
@@ -30,34 +29,30 @@ policy:
   backends: [codex-read, claude-read]
 ```
 
-For example, ask the detailed reader to extract quote terms and preserve the quantities
-associated with each part.
+This command asks the detailed reader to keep each quantity break with its part.
 
 ```sh
-openreading parse examples/bank/rfq_ardent_letter_quote.pdf --backend detailed-read \
-  --schema rfq --extract "Keep each quantity break with the part it applies to."
+openreading parse examples/bank/rfq_ardent_letter_quote.pdf --config ./openreading.yaml \
+  --backend detailed-read --schema rfq --extract "Keep each quantity break with its part."
 ```
 
-You can use the same profile with `--schema drawing_title_block@v1` or a schema of your own.
-With `--extract` alone you get the existing generic schema. Ordinary parsing gives you text
-or Markdown. The model sees the selected document in context and decides how to interpret it.
+To use the configured order, keep `--config ./openreading.yaml`. Replace
+`--backend detailed-read` with `--no-strategy`. A discovered project file alone cannot
+enroll your sign-in. You can supply your own schema or use `--extract` alone for the generic schema.
 
 ## What to expect from a run
 
-- `openreading setup --provider` shows where the installed CLI will send the selected content
-  and which credential source it will use. Reads use the same route. If authentication
-  expires, the error names the account or cloud configuration to repair. Processing never
-  waits for someone to sign in.
-- If the selected document fits, the reader gets it in one call. Oversized inputs retain
-  page context through ordered groups and overlapping detail views. A batch still returns one
-  result per file.
-- The model returns observed fields. OpenReading checks them against your original schema.
-  For example, two different printed revisions remain visible, along with a warning if your
-  schema expects one. An unreadable required value is reported as missing.
-- Model substitution and mid-document CLI upgrades are visible. You can inspect per-call
-  metadata and reported source pages in the optional raw result. Serving a local profile
-  through HTTP requires the deployment to enable it.
+`openreading setup --provider` shows where content can go and which credentials the CLI
+uses. That includes any mandatory company exporter. Expected destinations stay in private
+operator settings. A mismatch stops the read. An unconfirmed route detail requires explicit
+acceptance in local setup. An expired login identifies the credentials to repair.
 
-Acceptance uses the existing RFQ, agreement and mounting-bracket examples, plus a multi-page
-packet with a rotated scan. Tests cover interpretation across pages, nested records, absent
-values and fine print. The same reader and prompt serve each case. [Technical design](../../design/local-cli-providers.md)
+The model gets the full selection in one call when it fits. For a split read, each group
+sees earlier observations, and a final pass connects facts across pages. OpenReading checks
+the result against your schema. An amendment replacing 60 days with 45 makes 45 current.
+The optional raw result retains the earlier term and its source. Revisions applying to
+different sheets both remain visible. A batch returns one result per file.
+
+Both CLIs must return the expected payment terms, part quantities and drawing revisions
+in whole-document and forced split reads. Whole-record scores are tracked alongside those
+field checks. [Technical design](../../design/local-cli-providers.md)

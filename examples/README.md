@@ -138,7 +138,7 @@ extraction. Run `openreading schema list` to see the bank.
 |---|---|---|---|
 | `bank/rfq_ardent_letter_quote.pdf` | 1 | a manufacturing request for quotation with line items and quantity breaks | `rfq` |
 | `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block` |
-| `bank/cta_pellucid_short.pdf` | 1 | a short clinical trial agreement with numbered clauses | `clinical_trial_agreement` |
+| `bank/cta_pellucid_short.pdf` | 4 | a short clinical trial agreement with numbered clauses | `clinical_trial_agreement` |
 | `john_smith_1000_2026_01.pdf` | 1 | the January statement above, read with a hand-written record for each schema | `bank_statement`, `generic` |
 
 All four are synthetic, and every name, number and amount in them is invented. The first three
