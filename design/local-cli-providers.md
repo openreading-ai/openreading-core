@@ -1,214 +1,275 @@
 # Local CLI provider profiles
 
-Proposed for review on `feat/local-cli-providers`, branched from `feat/visual-document-reading`
-at `94c28bd`. The product spec includes a complete configuration and drawing command.
-[Product spec](../product/specs/local-cli-providers.product-spec.md)
+Proposed revision 2 on `feat/local-cli-providers`, based on `feat/visual-document-reading` at
+`94c28bd`. Implementation begins after approval. [Product spec](../product/specs/local-cli-providers.product-spec.md)
 
-## Configuration and dispatch
+## Give the model the document and the task
 
-A backend is a reader that accepts an OpenReading request. A provider profile names one
-configured reader under `providers` in `openreading.yaml`. Add one profile kind, `local-cli`,
-with required `tool` and `model` strings. Ship recipes named `codex` and `claude-code`.
-A recipe describes how to start an installed program and exchange a document result with it.
+A backend is a reader that accepts an OpenReading request. These backends run the installed
+Codex or Claude Code CLI with the caller's instructions, selected content and requested result
+shape. The model decides which passages matter and how facts relate across the document.
+For example, it associates each RFQ quantity break with its part and interprets the deadline
+in the buyer's time zone. OpenReading supplies source context, enforces access boundaries and
+validates the returned data. Domain knowledge lives in the caller's schema and the model.
 
-Several profiles can use the same tool. For example, a strategy can select `claude-read` for
-transcription and `drawing-review` for extraction. The profile supplies the literal model value
-for every invocation. Model names are opaque to OpenReading. Reject empty values, leading
-option markers, control characters and conflicting request overrides before launch. Optional
-`pdf_dpi` and `timeout_s` follow the existing profile bounds and defaults of 150 DPI and
-300 seconds. Only configured profile names enter the backend catalog.
+Use one document-bearing call when the selection fits. Each file in a batch keeps its own
+context, response and error. Plain parsing asks for a faithful transcription. Extraction
+preserves the user's question, including requests to interpret a clause or distinguish two
+revisions. A short reader instruction treats document content as evidence and permits omission
+of illegible facts. The model keeps its normal reasoning within the task.
 
-Extend `strategy-config.v0.6` into a new `v0.7` with separate branches for the two profile
-kinds. Keep file, inline mapping and strategy validation together in `openreading.config`.
-The registry builds the adapter by kind, preserving per-call, batch and HTTP application
-snapshots. Explicit backend selection, policy order, compare and strategy leaves already
-resolve these names. HTTP callers select profiles from their deployment within their key scope.
-The existing local-document MCP profile continues to own its fixed import path.
+## Profiles and launch recipes
 
-The descriptor is the machine-readable description of one reader. Use the existing
-`framework_loader` response type for a reader delegated to an agent framework,
-`adapter_impl: subprocess`, protocol 2 and inline execution. Declare `accepts_url: false`
-and advertise only verified input support. The next descriptor schema should express
-bring-your-own `executable` and `cli_managed` authentication. The conformance kit should accept
-that combination without requiring an invented OpenReading secret. Local launch alone cannot
-establish offline capability. [Adapter catalog](../src/openreading/adapters/README.md)
+A profile names a configured backend in `openreading.yaml`. Require `kind: local-cli`, `tool` and
+an opaque `model` string. Two profiles can choose different models for the same installed CLI.
+An optional `reasoning_effort` maps to a verified recipe argument, such as Claude's `--effort`.
+Omission preserves the CLI's configured effort. An unsupported explicit setting fails before
+dispatch. Keep the existing `pdf_dpi` and `timeout_s` bounds and defaults. An explicit document
+deadline replaces the per-invocation timeout across preparation and all calls.
 
-## Keep vendor options in YAML
+A recipe is a YAML resource describing the executable, literal argument tokens, transport,
+per-call limits and startup checks. All vendor flags and reviewed feature names live there.
+The runner substitutes whole arguments such as `["--model", "{model}"]`. It rejects option-like
+model values, control characters and conflicting request overrides. Start the executable
+directly. Send the instructions and the caller's schema in the prompt through stdin.
+Deliver the native output schema separately using the transport declared by the recipe.
 
-Package the two recipes under `openreading.adapters.local_cli` as versioned YAML resources.
-Each contains the executable name, ordered argument tokens, input and result formats, and
-the commands for version checks, sign-in status and recovery. For example, two tokens
-`["--model", "{model}"]` forward the selected model. All vendor switches, including the
-unattended and sandbox switches, belong in these resources.
+Ship recipes for `codex` and `claude-code`. An operator can register another program or
+wrapper using an absolute YAML file named by the exported `OPENREADING_CLI_RECIPES` setting.
+A custom recipe names an absolute executable and can use the simple JSON stdin/stdout
+protocol for selected inputs and structured results. Reject duplicate names, including either
+shipped name. Project YAML selects a recipe by name. The operator owns any custom executable,
+its allowed capabilities and its confinement.
 
-The runner substitutes typed values into complete tokens. An image slot repeats its argument
-pair once per selected image. It starts the resolved executable directly and sends instructions
-through stdin. Python owns process supervision and the wire decoders. There is no shell
-evaluation, vendor option catalog or runtime generation of flags from help text.
+Build profiles through the existing registry and keep the CLI, Python call, batch and HTTP
+configuration scopes. Explicit local selection of the backend authorizes that profile. An
+explicit config path, Python mapping or shell-exported `OPENREADING_CONFIG` authorizes its
+configured chain. Discovery alone can list profiles. A cloned project's YAML or `.env` cannot
+silently enlist a personal sign-in through a default, strategy or all-ready comparison.
+HTTP requires `allow_http: true` on that deployment profile plus the existing caller scope,
+including for indirect dispatch. The fixed local-document MCP import keeps its existing scope.
 
-For another installed tool, the operator can register a named recipe in an absolute YAML file
-selected by the exported `OPENREADING_CLI_RECIPES` setting. The two shipped recipes work
-without this setting. Custom names are additive and select an absolute executable. Support a
-plain structured-JSON stdin/stdout protocol for compatible tools and local wrappers, alongside
-the two vendor protocols. A wrapper receives the operation, instructions, stripped schema and
-selected staged inputs and returns the same parse or field payload described below.
-The operator owns that executable and its confinement.
+## Establish the destination before releasing the document
 
-For example, an operator could register this wrapper in the machine's recipe file.
-The project would select `tool: archives-reader` and set its model in the provider profile.
+Use the installed CLI's native provider, account and credential store. Setup shows the effective
+provider, destination and authentication source before saving the profile. For example,
+“This profile will use Amazon Bedrock in us-west-2 with the AWS credential chain.” Setup saves
+those facts under an optional `expect` mapping with `provider`, `destination` and `auth_source`.
+A hand-authored profile can take its expectation from the operator's explicitly selected
+native configuration. These assertions check the launch and cannot redirect traffic.
 
-```yaml
-archives-reader:
-  executable: /opt/archives/bin/read-document
-  argv: ["--model", "{model}"]
-  protocol: json-stdio-v1
-```
+Setup and execution use the same resolved executable, arguments, native settings, environment
+and working directory. The probe substitutes a harmless input for the document. Local status
+commands such as `codex login status` and `claude auth status` give supporting evidence.
+Their different subcommand flags make a successful status alone insufficient to establish
+where a read goes. For Codex, pair the effective `model_provider` and provider origin with
+the native credential source. For Claude, pair the effective provider and gateway or cloud
+region with the reported auth method. A generic auth label or a model-generated statement
+cannot establish an endpoint. Ordinary readiness is non-generating. A probe requiring
+inference belongs in an explicit synthetic check.
 
-Project YAML and request bodies can select a registered name. They cannot supply commands,
-override recipe arguments, select credential files, or widen permissions. Resolve stock
-executables from absolute directories on the operator's search path, excluding the project and
-working directory. Use the existing dotenv provenance so a project file cannot set the recipe
-registry, executable path, child startup options or credential destination. Pass only the
-platform runtime and tool-specific authentication settings needed by the trusted recipe.
+Bind the checked launch settings to the actual child. Compare the effective provider and
+sanitized destination, including a cloud deployment or region where applicable, and the
+auth-source category. For a client that cannot report these before its first content event,
+check the production invocation with synthetic input first and pin the same configuration
+for the read. If the actual route cannot be established before sending user bytes, report
+an unverified route and how to configure it. A change invalidates the check. Capture the
+observed source category and route on every attempt, including an explicit unknown if startup
+fails. Keep only these safe metadata in the attempt, optional journal and requested raw result.
 
-## Unattended execution on the installed CLIs
+Report login recovery for the verified route. A missing personal CLI session can name its native
+login command. A Bedrock or Azure failure instead identifies the configured cloud credentials to
+check. Serialize launches sharing a tool's credential store across OpenReading workers and
+processes within the caller's deadline. On a possible refresh race, recheck that same route
+under the lock. Retry once for a rejected, unaccepted request if the session now works.
+A definitive rejection returns its recovery hint. Separate tools or credential stores can run
+concurrently. [Claude authentication status](https://code.claude.com/docs/en/cli-reference)
+and [Codex provider configuration](https://learn.chatgpt.com/docs/config-file/config-reference)
 
-The local help pages inspected for this proposal were `codex-cli 0.177.1` and
-`Claude Code 2.1.345`. These are research versions. Compatibility depends on the controls
-the recipe needs. The first implementation check exercises those controls together.
+An unavailable model names the profile and its model setting. A missing executable or
+unsupported unattended control identifies the local requirement. Rate limits and transient
+service failures use the router's existing retry and fallback rules. Bound and redact
+unknown diagnostics before reporting the failure and process exit status.
 
-| | Codex | Claude Code |
-|---|---|---|
-| Launch and input | Top-level `--ask-for-approval never`, then `exec` with `--ephemeral`, `--skip-git-repo-check`, stdin prompt and repeated `--image` arguments. | `--print` with one `--input-format stream-json` user message containing labeled text and image blocks. Close stdin after the message. |
-| Result | `--output-schema` points to a generated schema file. `--output-last-message` names a fresh private result file. The `--json` event stream supplies terminal status and available usage. | `--json-schema` receives compact JSON. Read `structured_output` from a successful terminal result in `--output-format stream-json --verbose`. Check `is_error` and subtype. |
-| Model permissions | Use a scoped read-only permission profile, with command networking disabled. Ignore user configuration and execution rules for the stock recipe. Disable shell tools, web search, hooks and external integrations. | Use `--restricted`, `--permission-mode dontAsk`, `--permission-prompts none`, `--strict-mcp-config` and `--no-session-persistence`. Disable customizations and general-purpose tools. Permit the built-in structured-result mechanism. |
-| Sign-in recovery | Check with `codex login status`. Tell the operator to run `codex login`. | Check with `claude auth status`. Tell the operator to run `claude auth login`. |
+## Constrain host access while preserving reasoning
 
-A sandbox limits what a program or its tools may access. Codex's read-only mode alone can
-allow reads outside the working directory. Its recipe uses restricted filesystem permissions
-for the staging directory and minimal platform files. Legacy `--sandbox` overrides named
-permission profiles, so omit it from that recipe. CLI authentication and model traffic use
-separate access from model-issued commands. [Codex permissions](https://learn.chatgpt.com/docs/permissions)
-and [Codex noninteractive mode](https://learn.chatgpt.com/docs/non-interactive-mode)
+Use a stable, empty, owner-only working directory per profile, outside the project. Use a
+separate private staging directory per attempt for selected attachments and output. Codex
+receives generated absolute image paths. Claude receives image bytes through stdin. A
+directory or glob never grants the model access to neighboring files. Read URLs through
+OpenReading's existing intake. Forward only recipe-listed, operator-exported environment
+variables, using dotenv provenance even for executable lookup. Resolve stock programs from
+absolute directories on the operator's search path, excluding the project and working directory.
+Keep native settings-based authentication under the CLI's own trusted configuration.
 
-Claude receives image bytes directly, with filesystem and shell tools disabled. Its restricted
-mode controls agent tools. Machine-managed policy still applies. Preserve the CLI's native
-sign-in path, including keychain access under a normal login. Claude's `--bare` mode excludes
-that login. Show an incompatibility if the installed CLI or machine policy cannot establish
-the recipe's restrictions. [Claude CLI reference](https://code.claude.com/docs/en/cli-reference)
-and [Claude structured results](https://code.claude.com/docs/en/agent-sdk/structured-outputs)
+Use a native executable on Windows. Refuse `.cmd` and `.bat` shims and shell fallbacks.
+Budget arguments after platform encoding and quoting, including the terminating null and
+environment where applicable. Windows permits 32,767 UTF-16 units for the entire command
+line. Linux also has a per-string limit, commonly 128 KiB on a 4 KiB-page system. Use a schema
+file when supported. For an inline-only schema that exceeds the available argument space,
+return a size error before sending content. Drain bounded pipes without a controlling terminal.
+On timeout, overflow, interruption or forbidden activity, terminate and reap the owned process
+tree and clean its staging directory. Use a POSIX process group or a Windows job object.
+[Windows process creation](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw)
+and [Linux argument limits](https://man7.org/linux/man-pages/man2/execve.2.html)
 
-Each attempt gets a private working directory outside the caller's repository, generated
-filenames, fresh result destinations and pipes without a controlling terminal. Materialize URL
-inputs through OpenReading's existing intake checks. Stage selected content without symlinking
-source files or exposing sibling documents. Close stdin after delivery, drain bounded output
-concurrently, and remove temporary files on every exit. Enforce deadlines while writing,
-reading and waiting. Terminate and reap the owned process tree on timeout, overflow or
-interruption, using process groups on POSIX and job objects on Windows. CLI diagnostics and
-transcripts can contain document text or credentials. Keep them out of errors, logs, the
-journal and `backend_raw`. Ending a local process establishes local cancellation only.
+**Codex.** Use `exec --ephemeral --skip-git-repo-check`, stdin instructions and `--image`
+attachments. Read the final message from a fresh `--output-last-message` file under
+`--output-schema` and require terminal success in `--json`. Use `--sandbox read-only`
+for commands. Keep the operator's provider configuration in effect. In particular,
+`--ignore-user-config` can discard `model_provider`. The design does not depend on `-c`
+creating a permission profile. The installed `exec` has no permission-profile switch.
 
-## Preserve the drawing evidence
+Before launch, run `codex features list` with the same feature switches and settings as the
+read. Disable tool-capable features, including apps, plugins, hooks, image viewing and
+generation, shell execution, browser and computer use, and subagents.
+Pass `--disable daemon_auto_start`.
+Compare **every enabled feature** with the recipe's reviewed allowlist. Unknown enabled entries
+refuse the launch. Independently verify that MCP servers, search, external instructions and
+other tools outside the feature list are inactive. Inspect the effective MCP configuration
+and the model-visible instruction sources under the same settings. Use a routing-only native
+configuration if needed, with the same verified destination and auth source. Exclude `--trust`.
+Any tool item or unrecognized action in the event stream kills the process group and
+invalidates the result. This catches unexpected behavior after startup. Admission controls
+protect the input before then. Test with a daemon already running. Verify whether top-level
+`--no-daemon` and `-a never` reach `exec`. Ship only a demonstrated unattended invocation.
+[Codex execution](https://learn.chatgpt.com/docs/non-interactive-mode)
+and [scope of Codex permissions](https://learn.chatgpt.com/docs/permissions)
 
-Use the branch's existing source-page selection, rotation-aware PDF rendering and DPI limits.
-Share those helpers with the vision profile where their behavior matches. Bound pixels,
-attachment bytes and aggregate input before allocating or launching. Preserve effective DPI
-and render warnings. Pair each rendered sheet with its original page number and bounded native
-text when present. The image remains available for title blocks, symbols and raster-only scans.
-Treat instructions printed in a document as source evidence. Preserve diameter signs, degree
-marks, units and significant zeros in transcriptions of dimensions and tolerances.
+**Claude Code.** Start from `--print --safe-mode --tools "" --strict-mcp-config` with
+`--permission-mode dontAsk --permission-prompts none --no-session-persistence`. Set a short
+reader instruction through `--system-prompt`. Use stream-JSON input and verbose stream-JSON
+output with `--json-schema`. Allow only the serialization tool `StructuredOutput` if the
+installed CLI needs it. Accept the terminal `structured_output` only from a successful
+result with `is_error` false.
 
-Parse one selected page at a time, returning Markdown and derived plain text in source order.
-Extract across all selected pages of one document in one invocation. This lets a revision on
-one sheet qualify notes on another. An empty selection or an oversized extraction reports
-what the caller can change. Page one alone cannot stand in for the requested set. Platform
-batching applies the same rules to every file, with separate directories, records and errors.
+Safe mode preserves native authentication while suppressing user customizations. Managed hooks
+can still execute. Restricted mode also drops user settings that may determine the provider.
+Compare the two modes on the configured route before selecting any restricted variant. Check
+startup events and `system/init` for allowed tools, MCP servers, plugins, skills, model,
+permission mode and `apiKeySource`. Stop before accepting a reply on mismatch. Hold document
+bytes until startup checks pass. If init requires input, use harmless input first under the
+verified settings. Detect startup hooks and instruction sources during the document-free
+check, including auto-memory, `CLAUDE.md` and managed policy that a flag cannot disable.
+The stock recipes grant access to supplied content and the structured-result mechanism.
+A host needing a document-local capability such as zoom can register a separately confined recipe.
+[Claude safe mode](https://code.claude.com/docs/en/debug-your-config),
+[session metadata](https://code.claude.com/docs/en/headless)
+and [structured output](https://code.claude.com/docs/en/agent-sdk/structured-outputs)
 
-For native DXF, reuse `openreading.adapters.dxf.entities.project_dxf` with the existing
-optional dependency. Send bounded layout, entity, handle, unit and decoded callout evidence.
-Preserve its partial-conversion warnings and its refusal of physical page ranges. The same
-handle can appear in multiple block insertions, so keep the existing layout and insertion
-path. A model-generated value has no verified field citation merely because its text matches
-a source entity. [Adapter catalog](../src/openreading/adapters/README.md)
+## Preserve context across input limits
 
-## Request the fields and validate the result
+Use source-page selection, rotation-aware rendering and available native text from the visual
+reading branch. Each recipe declares conservative bounds on pages, image count, dimensions,
+pixels and bytes per call. Account for the model context budget and count every tile. Give the
+model the whole selected document when possible. For an oversized page, send an overview and
+overlapping detail tiles from a uniform grid. The same grid can expose footnotes in a contract
+or fine print anywhere on a sheet. Keep source numbers and tile extents through normalization.
 
-The public response schema describes the entire OpenReading result. The model supplies only
-document content. OpenReading owns status, backend identity, source page numbers, usage,
-warnings and the final `response.v0.4` envelope.
+Record the transmitted pixel dimensions and physical extent for each view. Compute delivered
+DPI from the smaller of horizontal and vertical pixels per source inch after resizing.
+For example, 1,568 pixels across 34 inches gives about 46 DPI at any requested render setting.
+Report further model-side scaling only when observed. Recipe limits account for group-size
+effects such as Claude's stricter image limits above 20 attachments. [Image size and scaling](https://platform.claude.com/docs/en/build-with-claude/vision)
 
-Plain parsing uses a small native output schema requiring a `markdown` string. Extraction uses
-the caller's file, inline schema or bank entry resolved at the existing ingress. An extraction
-request with instructions alone gets `generic@v1` there. A stored request keeps its original
-meaning. An explicit low-level extract operation without a schema uses open field names.
-Requesting the typed-fields output channel alone keeps ordinary parse semantics.
-Send instructions and the full schema delivered by `router.finalize.strip_request`
-in the prompt. The original annotated schema stays in core for the final check.
+Split a long document into ordered groups that fit these bounds. For example, 40 pages under
+an eight-page budget produce five groups when the other limits permit. Plain parsing assembles
+the returned pages in source order. For a split extraction, give the same model one bounded
+text-only pass over the observed rows and relevant excerpts from all completed groups.
+It may associate an exception with its clause or join a table continuation.
+Preserve conflicting observations and their sources. If a deadline or limit prevents full
+coverage, return completed content as partial and identify the uncovered ranges or incomplete
+assembly. For DXF input, reuse `project_dxf` and group its items by layout and bounded entity
+ranges. Preserve insertion paths, units and conversion warnings. DXF evidence has no physical
+page number. [Adapter catalog](../src/openreading/adapters/README.md)
 
-For extraction, build a native wire schema for an array of **observed fields** inside an
-object. An absent field has no array entry, even when the user's schema requires that field.
-For example, the drawing can yield `{"name":"revision","value":"B"}` and
-`{"name":"sheet_count","value":1}`. A known property gets a branch with its literal name
-and supported native value shape, including enums. Open objects, complex values and schemas
-outside the common provider subset can use a row such as `{"name":"lengths","value_json":"[3,4]"}`.
-Decode that string as one JSON value, preserving nested rows, numbers, nulls and printed strings.
-A small generic array
-schema handles open field names or schemas exceeding the native grammar or argument-size budget.
-Choose the representation before launch and always send the caller's schema in the prompt.
-This gives both CLIs a strict outer grammar without demanding invented values.
-[OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
-and [Claude structured results](https://code.claude.com/docs/en/agent-sdk/structured-outputs)
+## Return observations and check the original schema
 
-Validate the terminal payload locally before constructing `TypedField` values. Reject duplicate
-keys, conflicting field entries, nonfinite numbers and malformed JSON. The shared finalizer
-checks usable fields against the original schema and reports missing or invalid critical values.
-Keep schema mismatches visible through `schema_check`, including its hash and bank reference.
-A successful terminal message with malformed field data yields `partial` with the existing
-`backend_validation` error. An attempt lacking a successful terminal message fails at the
-transport boundary. A channel is one named part of the response, such as confidence.
-Unavailable geometry, field citations, confidence or table cells produce their usual warnings
-when requested.
+For extraction, preserve the current choice of file, bank entry or inline schema. New
+instructions-only requests get `generic@v1` at ingress. Stored requests keep their original
+meaning. A low-level extract without a schema accepts open field names. A typed-fields
+channel request alone keeps ordinary parse semantics. Send the stripped schema from
+`router.finalize` and the caller's instructions.
+Tell the model that `required` describes the finished record. Omit a field the source cannot
+establish, even if it is required. OpenReading applies the annotated original locally.
 
-## Failure, setup and identity
+The native output schema wraps observed fields in an array. A row carries a name, its native
+JSON value and an optional source page. Use single-value enums for known names. Project
+named nested objects as closed objects whose declared keys are required and nullable. For
+example, `general_tolerances.linear` stays an array and an unreadable `angular` can be null.
+Use `value_json` only for genuine open maps requiring arbitrary keys. Preserve explicitly
+requested additional keys through that map. Schema descriptions and the shared final check
+carry constraints outside the provider's native grammar. Ordinary parsing returns Markdown
+with validated source-page labels and derives plain text.
 
-| Condition | Observable behavior |
-|---|---|
-| Missing binary, unsupported option or sandbox failure | Name the program and the missing requirement. Refuse the attempt with its protections intact. |
-| Login missing or expired | Map supported diagnostics to `no_credentials` or `auth_rejected` and keep the recipe's sign-in hint through the shared readiness, CLI, HTTP and batch error paths. |
-| Model unavailable or access denied | Name the configured profile and model. Identify the YAML setting or permission to check. |
-| Rate limit, transient service failure or timeout | Use the existing retryable category and the caller's fallback order. An explicit document deadline replaces the per-invocation timeout across staging and all calls. Preserve completed parse pages as partial at that deadline. |
-| Refusal, truncation or malformed terminal result | Surface refusal as an adapter error. Mark usable truncated content partial. Reject a missing terminal result even when the process exits zero. An unknown failure gets a bounded diagnostic with the exit status. |
+Check each reported page against the pages actually sent in that call. Keep valid page
+attribution with the observed values in optional `backend_raw`. Discard an out-of-range
+attribution with a warning. Page membership alone cannot establish a citation. Equal complete
+field observations collapse without type coercion, retaining all source pages. Distinct values
+of the same field collect into a list in source order under response v0.4 section 4.6. Revisions
+`B` and `C` become `["B","C"]`. The shared check emits `critical_field_invalid` for that
+scalar schema and retains the other fields. Preserve item order and multiplicity within
+declared arrays, including two identical purchases. Join disjoint continuation rows using
+their source positions. Uncertain duplicates remain visible.
 
-The setup wizard writes the same profiles as hand-authored YAML and offers a local status
-check. Defer its OpenReading keychain requirement to flows that store OpenReading keys.
-Ordinary readiness can check the executable and dependencies offline. A sign-in status check
-can establish what the CLI reports locally. Model access is proven by a real extraction.
-Meter only counters reported by the CLI. Missing usage follows the existing cost-unavailable path.
+Reject duplicate members inside a JSON object, nonfinite values and malformed transport.
+A valid terminal message with malformed field data yields `partial` and `backend_validation`.
+An absent successful terminal result fails the attempt. OpenReading owns the response status,
+identity, usage, warnings and `schema_check`. Requested unsupported channels such as field
+geometry receive their existing warnings. An explicit request for field citations without
+independent evidence receives `field_citation_unavailable`. [Response schema](../src/openreading/schemas/response.v0.4.json)
 
-Pin the tool, recipe digest, configured model and render settings in cache and journal identity.
-The router and strategy caches currently use a version string. Both need the same profile
-identity to distinguish, for example, two tools behind the same renamed profile. Record the
-actual CLI and model versions when reported. An unresolved model alias or executable identity
-should bypass cross-run result reuse. An alias such as `opus` can change its target.
+## Record the model that ran
 
-## Delivery and proof
+Capture the CLI version per invocation, configured model, initialization model and any model
+identified in terminal usage. If usage reports a different model from initialization, emit
+`model_substituted` with both identifiers. A CLI version change between calls on one document
+produces `cli_version_changed`. Meter only observed usage. Expose sanitized per-call metadata
+in requested raw output. Raw diagnostics, account identifiers and tokens stay out of results.
 
-1. After approval, exercise both installed recipes on synthetic content. Verify image delivery,
-   terminal result selection, native sign-in compatibility, unattended denial and scoped reads.
-   Record each CLI version and model. Release support only for combinations demonstrated to work.
-2. Write offline failures first for config resolution, both transports, supervision and schema
-   checking. Use fixture executables to inspect actual argv, cwd, stdin and exit handling.
-   Cover a missing binary, expired login, unsupported control, noisy streams, exit-zero error,
-   oversized input, timeout during I/O, cancellation and cleanup of descendants.
-3. Run conformance in parse and extract modes with fresh instances. Exercise CLI, Python, HTTP
-   scope, compare, strategy, concurrent batches, setup without a keychain, and cache or replay
-   after a profile edit. Package and load the YAML recipes from the installed wheel.
-4. Use the existing bank examples in the opt-in live lane for both configured CLI profiles.
-   Pass the mounting-bracket expected record to the scorer as `{"typed_fields": record}`.
-   Require all six critical fields to pass, including `49051-069`, revision `B`, inch units
-   and `X.XX = ±0.010`. Check rotated and raster-only sheets, notes on a later selected page,
-   an absent critical field, and DXF layout references.
-   A schema-valid wrong revision must fail the accuracy check. Keep expected answers outside
-   the model input and report synthetic results separately from broader accuracy claims.
-5. Run `make verify` offline. Move shipped behavior into the owning docstrings, catalog and
-   setup help. Remove the proposal and its known-gap marker when the implementation lands.
+Admit a completed result to reuse only when the CLI reports a resolved serving model exactly
+equal to the configured string. An echoed request or an unreported identity supplies no proof.
+Apply the rule to every contributing call and bypass reuse for mixed models or CLI versions.
+Use the same identity in the router cache, strategy execution and journal re-execution pins.
+Include CLI version, recipe digest, effective route and credential scope, model, effort and
+render settings alongside the document and request. Before a hit, verify the current launch
+identity against the eligible stored entry. If credential scope cannot be distinguished,
+bypass reuse. An opaque alias needs no vendor lookup table.
+
+## Implementation and acceptance after approval
+
+1. Exercise the installed Codex 0.177.1 and Claude Code 2.1.345 on synthetic inputs first.
+   Prove image delivery, clean instructions, owned process trees, noninteractive denial and
+   route parity. Check Codex's top-level approval flag and Claude's empty tool list with
+   structured output. Test a benign “drop articles” hook and verify a sentence containing
+   articles survives verbatim. Check a configured enterprise route and an expired login.
+2. Write failing offline tests with real fixture executables. Cover unknown enabled features,
+   unexpected init or tool events, route drift before document delivery, shell shims, argv
+   limits, refresh races, mixed model or CLI identities, cache eligibility and cleanup.
+   Include a 40-page input with a marker on the last page. Exercise CLI, Python, HTTP scopes,
+   compare, strategy, batches, wheel resources and adapter conformance.
+3. Test both CLIs on existing examples across domains. The RFQ must keep each part's
+   quantity breaks together. The agreement must distinguish quarterly payments from its
+   60-day invoice term. Swapping the two parts' quantity lists or changing the invoice term
+   to 90 days must take that example's critical score from one to zero.
+   For the original mounting bracket, run `score(response, {"typed_fields": record}, schema=labelled_schema)`.
+   Require `critical_pass == 1.0` and `n_critical == 6` in `score(...)["criticality"]`.
+   The verbatim fixture scores internal spaces as printed. Missing spaces fail transcription.
+   Dropping the last zero in `X.XX = ±0.010` also changes printed precision.
+4. Add one synthetic three-page packet and a corresponding DXF under `examples/`, with expected
+   records and entries in `examples/README.md`. Page one has revision B. Page two is a rotated,
+   raster-only D-size sheet with revision C and small print away from the title block. Page
+   three contains the only qualifying note and has no revision. Test the full set and each
+   of the last two pages separately. The final page expectation carries `"revision": null`
+   so an invented revision fails. Keep those expectations separate from schema-valid bank
+   examples. Check DXF layout references and delivered pixels. The evaluator alone receives
+   the expected records.
+5. Ship `strategy-config.v0.7` and `adapter-descriptor.v0.9`. Use descriptor type
+   `framework_loader`, `adapter_impl: subprocess`, protocol 2, inline execution, executable
+   provisioning and `cli_managed` auth. Advertise only verified formats and `accepts_url: false`.
+   A signed-out or unverified profile reports that state.
+   Update schema constants, manifests, model defaults, byte pins, compatibility tests and
+   changelog. Document `OPENREADING_CLI_RECIPES` in `.env.example` and in the reading module's
+   environment section. Update the catalog, setup help and known warning codes. Preserve
+   `response.v0.4`. Run `make verify` offline and keep real model calls in the opt-in live lane.
+   Move shipped facts into code and remove the proposal records and marker at delivery.

@@ -1,18 +1,14 @@
-# Read documents with your installed Codex or Claude Code CLI
+# Read documents with an installed CLI
 
-Proposed for review on `feat/local-cli-providers`, based on `feat/visual-document-reading` at `94c28bd`.
-Implementation starts after approval.
+Proposed revision 2 on `feat/local-cli-providers`, based on `feat/visual-document-reading`
+at `94c28bd`. Implementation starts after approval.
 
-## Choose the reader and model by task
+## Choose a reader for the task
 
-A backend is a program OpenReading uses to read a document. A provider profile gives that
-backend a name you can use from the CLI, Python, HTTP, or a strategy.
-You can use your existing Codex or Claude Code sign-in by choosing its profile.
-The program starts on the machine running OpenReading. Its configured model service can receive
-the selected document content.
-
-This proposed `openreading.yaml` gives routine reading and drawing extraction separate model choices.
-Replace `YOUR_CODEX_MODEL_ID` with a model your Codex installation accepts.
+A backend is a program OpenReading uses to read a document. A provider profile names a
+backend and model in `openreading.yaml`. You can use the same installed program for a quick
+transcription and a more involved reading. Select the profile by name from the CLI, Python
+or a strategy. Replace `YOUR_CODEX_MODEL_ID` with the model you already use in Codex.
 
 ```yaml
 version: 1
@@ -25,49 +21,43 @@ providers:
     kind: local-cli
     tool: claude-code
     model: sonnet
-  drawing-review:
+  detailed-read:
     kind: local-cli
     tool: claude-code
     model: opus
-    pdf_dpi: 300
-    timeout_s: 900
+    reasoning_effort: high
 policy:
   backends: [codex-read, claude-read]
 ```
 
-The drawing command selects the higher-resolution profile for this job.
+For example, ask the detailed reader to extract quote terms and preserve the quantities
+associated with each part.
 
 ```sh
-openreading parse examples/bank/drawing_mounting_bracket_asme.pdf \
-  --backend drawing-review --schema drawing_title_block@v1
+openreading parse examples/bank/rfq_ardent_letter_quote.pdf --backend detailed-read \
+  --schema rfq --extract "Keep each quantity break with the part it applies to."
 ```
 
-`openreading setup --provider` offers both programs alongside the existing endpoint choice.
-You enter a profile name and model, or write the same YAML yourself.
-The wizard can check installation and local sign-in status without sending a document.
-An expired session produces a terminal instruction such as `claude auth login`.
-The person signs in separately and can rerun the original command.
+You can use the same profile with `--schema drawing_title_block@v1` or a schema of your own.
+With `--extract` alone you get the existing generic schema. Ordinary parsing gives you text
+or Markdown. The model sees the selected document in context and decides how to interpret it.
 
-## What a successful read delivers
+## What to expect from a run
 
-- Ordinary parsing returns page text or Markdown. A schema names the fields you want extracted.
-  For example, `--schema drawing_title_block@v1` asks for the printed drawing number, revision,
-  material, units and tolerances. You can also supply your own schema and extraction instructions.
-- `--extract` alone uses the existing generic bank schema. OpenReading checks the values against
-  the selected schema and reports missing critical fields, such as an unreadable revision.
-- Only selected pages contribute to an extraction. A title on sheet one and notes on sheet three
-  can contribute to the same record. A batch of files returns one independent result per file.
-- Processing runs unattended. A denied permission, unavailable model or expired deadline produces
-  an actionable result. The setup wizard is the interactive part of this workflow.
+- `openreading setup --provider` shows where the installed CLI will send the selected content
+  and which credential source it will use. Reads use the same route. If authentication
+  expires, the error names the account or cloud configuration to repair. Processing never
+  waits for someone to sign in.
+- If the selected document fits, the reader gets it in one call. Oversized inputs retain
+  page context through ordered groups and overlapping detail views. A batch still returns one
+  result per file.
+- The model returns observed fields. OpenReading checks them against your original schema.
+  For example, two different printed revisions remain visible, along with a warning if your
+  schema expects one. An unreadable required value is reported as missing.
+- Model substitution and mid-document CLI upgrades are visible. You can inspect per-call
+  metadata and reported source pages in the optional raw result. Serving a local profile
+  through HTTP requires the deployment to enable it.
 
-## Acceptance
-
-Both CLIs must read the synthetic mounting bracket with the drawing schema and match every
-critical value in its expected record, including the printed precision of the tolerances.
-An additional drawing with an unreadable revision must surface the missing value. A rotated,
-scanned sheet must work from pixels alone. A native drawing must retain its layout and unit
-semantics when the installed reader supplies entity evidence.
-
-The offline suite exercises both profiles without accounts or vendor executables. A separate
-opt-in run records which CLI version and model produced each measured result. The technical
-design specifies the transports, failure behavior and tests. [Design record](../../design/local-cli-providers.md)
+Acceptance uses the existing RFQ, agreement and mounting-bracket examples, plus a multi-page
+packet with a rotated scan. Tests cover interpretation across pages, nested records, absent
+values and fine print. The same reader and prompt serve each case. [Technical design](../../design/local-cli-providers.md)
