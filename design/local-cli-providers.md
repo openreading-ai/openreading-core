@@ -1,6 +1,6 @@
 # Local CLI provider profiles
 
-Proposed revision 4 on `feat/local-cli-providers`, based on `feat/visual-document-reading` at
+Proposed revision 5 on `feat/local-cli-providers`, based on `feat/visual-document-reading` at
 `94c28bd`. Implementation starts after approval. [Product spec](../product/specs/local-cli-providers.product-spec.md)
 
 ## One reading path
@@ -165,7 +165,7 @@ semantics. Send the caller's instructions and stripped schema through stdin. Kee
 annotated original for the shared finalizer. Ordinary parsing returns Markdown and derived text.
 
 Give both CLIs one reader instruction. Return what the selected material makes current.
-Report a replaced value with its source and the passage giving its replacement precedence.
+Report a replacement or explicit cancellation with the passage that gives it effect.
 If different values still apply, report each with its source. Omit an absent or illegible
 field even when the finished schema requires it. A later page alone establishes no precedence.
 
@@ -173,7 +173,9 @@ Record declared objects by property path, recursively, including properties insi
 items. Properties read from different pages use separate source rows even in one model call.
 Each non-null observation has a native value, source page or view, short verbatim
 quote and ID scoped by group, row, item occurrence and path. A wire null means unobserved.
-It cannot erase an earlier value. Zero and false remain values. Use singleton enums for
+A separate `remove` observation has its own ID, target path or identified array item,
+quoted cancellation and source page or view. Its wire shape has no value member.
+Zero and false remain values. Use singleton enums for
 known names and closed, nullable properties in the wire schema. Keep declared arrays as
 arrays and reserve `value_json` for open maps. Single replies can reference a row by
 ordinal and the property or item within it. A group can report an incomplete scalar
@@ -193,14 +195,27 @@ The single reply or final split decision accounts for every observed property in
 |---|---|
 | Current | Keep the observed value. Apply response v0.4 section 4.6 only to current values at the same property path and item. Equal scalars retain all sources. Differing current revisions yield `["B","C"]` in source order and the shared scalar-schema warning `critical_field_invalid`. |
 | `refines` | List all contributing IDs. Complementary properties build one object. For a scalar completion, compare its components to the cited parts. For example, the local clock and numeric offset of a completed timestamp must each match their source. Record the links in requested raw output. A valid refinement emits no warning. |
-| Superseded | Identify the old property ID, the replacement ID at the same path and scope, and the quoted passage and page giving it precedence. Keep the old value and links in requested `backend_raw`. Emit `field_superseded` for that property even when raw output is off. Sibling properties keep their values. |
+| Superseded | Link the old property or item to the replacing value ID or `remove` ID in the same scope. Retain the old value, links, passage and page in requested `backend_raw`. Emit `field_superseded` at the property path. For an item, name its containing array and identify the affected item in the warning. |
+
+Resolve withdrawals against the whole selection, including when the cancellation is read
+first. Omit the superseded property or remove the identified item before schema checking.
+Match an item by its source identity, such as printed RFQ line 2. That link accounts for
+the item's properties across groups. Other items keep their values and order. The shared
+checker reports missing fields it tracks. An optional
+property such as `payment_terms.holdback_percent` can be absent from a valid record.
+
+When the selection contains no old value, a replacement stands as current and a withdrawal
+leaves the target absent. Neither needs a supersession link or warning. For a scan, accept
+an explicit passage on a supplied image and identify it as model-reported and unverified
+in the supersession warning and raw evidence. An unsupported or ambiguous withdrawal keeps
+the observed value and yields `partial` with `backend_validation`.
 
 For example, page one supplies `payment_terms.invoice_due_days` and page four supplies
 `payment_terms.currency`. Build one `payment_terms` object from the observed properties before
 running the shared schema check. Apply the same rule to linked fragments of one RFQ item.
 Join its quantities in source order. Preserve separate item occurrences even when they look
 identical. Before applying section 4.6, verify that every non-null input property survives
-directly, through refinement, or with an evidenced replacement.
+directly, through refinement, or linked to an evidenced replacement or removal.
 A final scalar must match an observation or be reproducible by its declared refinement.
 Invalid accounting yields a partial result with the supported values.
 
@@ -253,13 +268,20 @@ the other mode. Only the evaluator receives the answer key.
 | Drawing packet | Sheet one alone gives `finish == "AS MACHINED"`. Sheet three explicitly replaces sheet one's finish with `PASSIVATED`. The full set must return `finish == "PASSIVATED"` with the sheet-one and sheet-three replacement link. Revisions B and C both remain current on their own sheets, with `critical_field_invalid` for revision. Check the fine print on the rotated, raster-only D-size sheet two. Read sheets two and three individually. Sheet three's expectation includes `"revision": null`. |
 
 Use the same one-page amendment before and after the four-page base agreement in two copies.
-Its passage reads “Section 4 is amended to require payment within 45 days of receipt of an
-undisputed invoice.” Both copies must yield 45 current, quarterly and USD preserved, and
+Its two sentences read “In Section 4, ‘within 60 days’ is replaced by ‘within 45 days’.
+The 5% holdback no longer applies.” The base case must contain `holdback_percent == 5`.
+Both amended copies must omit that key and emit `field_superseded` on
+`payment_terms.holdback_percent`, linked in raw evidence to the cancellation on the amendment page.
+Both copies must yield 45 current, quarterly and USD preserved, and
 `field_superseded` on `payment_terms.invoice_due_days`. Inspect the raw link from the 60
 observation to the actual 45-day payment observation and match the quoted amendment sentence.
 Check the original, replacement and passage pages against `(2,1,1)` when prepended and
 `(1,5,5)` when appended. A link to the base agreement's separate 45-day dispute negotiation
 period fails this check.
+
+Add “Line 2 is cancelled” to a copy of the two-page RFQ. In both modes require exactly
+line 1 with its original part and quantities. Require `field_superseded` on `line_items`
+identifying cancelled line 2 and the raw link to the cancellation passage.
 
 Keep the existing mounting-bracket check on its six labelled fields, including printed spaces
 and the trailing zero in `X.XX = ±0.010`. Check DXF layout references on the packet's DXF
@@ -281,7 +303,9 @@ includes a valid unrelated field that must survive. In the table, `partial` mean
 | Final invoice term of 75 when the only observed term is 60 | `partial`. Drop 75 and preserve 60. Listing source IDs cannot establish an invented value. |
 | Final decision omits the observed currency | `partial`. Preserve the omitted USD at `payment_terms.currency`. |
 | Supersession lacks a supporting passage | `partial`. Keep both unresolved values and emit no `field_superseded` for that path. |
+| A `remove` observation targets the observed 5% holdback | With a matching cancellation passage, require `succeeded`, the key absent, and `field_superseded` at its path. With the passage missing or unmatched on its text page, require `partial`, retain 5, and emit no supersession warning for that path. |
 
+An ordinary null for the holdback keeps the observed 5 without a supersession warning.
 Positive fixtures cover complementary object properties with null placeholders, linked RFQ
 items, and a local timestamp completed by a later numeric offset. Assert every contributing
 ID in the `refines` result and no supersession warning. Each allowed quote fold must match
