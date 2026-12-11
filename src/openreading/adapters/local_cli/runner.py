@@ -144,7 +144,7 @@ def _failed(detail: str) -> TerminalError:
             "The CLI could not complete the read with its current sandbox and permissions.",
             backend_code="permission_denied",
         )
-    if "rate limit" in message or "429" in message:
+    if any(token in message for token in ("rate limit", "usage limit", "429")):
         return TerminalError(
             "The installed reader reached its provider's rate limit.", backend_code="rate_limited"
         )
@@ -158,6 +158,17 @@ def _failed(detail: str) -> TerminalError:
     )
 
 
+def _codex_error(event: dict) -> str:
+    error = event.get("error", event.get("message", ""))
+    if isinstance(error, dict):
+        return f"{error.get('code', '')} {error.get('message', '')}"
+    return str(error)
+
+
+def _claude_error(event: dict) -> str:
+    return f"{event.get('subtype', '')} {event.get('result', '')}"
+
+
 def _codex_result(stream: str) -> dict[str, Any]:
     answer = ""
     for line in stream.splitlines():
@@ -166,7 +177,7 @@ def _codex_result(stream: str) -> dict[str, Any]:
         if kind == "item.completed" and event["item"]["type"] == "agent_message":
             answer = event["item"]["text"]
         elif kind == "turn.failed":
-            raise _failed(line)
+            raise _failed(_codex_error(event))
         elif kind == "turn.completed" and answer:
             return {"answer": answer, "usage": event.get("usage"), "model": event.get("model")}
     raise ValueError("missing terminal event")
@@ -175,7 +186,7 @@ def _codex_result(stream: str) -> dict[str, Any]:
 def _claude_result(stream: str) -> dict[str, Any]:
     event = json.loads(stream)
     if event.get("is_error"):
-        raise _failed(stream)
+        raise _failed(_claude_error(event))
     models = event.get("modelUsage") or {}
     answer = event.get("structured_output")
     if answer is None:
@@ -189,7 +200,20 @@ def _claude_result(stream: str) -> dict[str, Any]:
 
 def _answer(recipe: Recipe, completed: subprocess.CompletedProcess[str]) -> dict:
     if completed.returncode:
-        raise _failed(completed.stderr + "\n" + completed.stdout)
+        # A crash can leave a partial stream containing document text and unrelated metadata.
+        details = [completed.stderr]
+        if recipe.transport == "codex":
+            for line in completed.stdout.splitlines():
+                with suppress(ValueError, RecursionError):
+                    event = json.loads(line)
+                    if isinstance(event, dict) and event.get("type") in ("turn.failed", "error"):
+                        details.append(_codex_error(event))
+        elif recipe.transport == "claude":
+            with suppress(ValueError, RecursionError):
+                event = json.loads(completed.stdout)
+                if isinstance(event, dict) and event.get("is_error"):
+                    details.append(_claude_error(event))
+        raise _failed("\n".join(details))
     try:
         if recipe.transport == "codex":
             result = _codex_result(completed.stdout)

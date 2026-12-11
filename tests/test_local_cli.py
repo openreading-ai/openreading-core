@@ -6,6 +6,7 @@ import base64
 import io
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -15,6 +16,8 @@ import yaml
 
 from openreading import api, config, schemas
 from openreading.adapters import registry
+from openreading.adapters.local_cli import runner
+from openreading.adapters.local_cli.recipes import recipe_for
 from openreading.cli.app import main
 from openreading.testing import ConformanceCase, check_adapter_conformance
 from openreading.testing.sample_pdf import build_sample_pdf
@@ -237,6 +240,56 @@ def test_auth_failure_is_actionable_and_redacted(programs):
     assert exc.value.backend_code == "auth_rejected"
     assert "reader" in str(exc.value) and "sign in" in str(exc.value).lower()
     assert "SECRET_DIAGNOSTIC" not in str(exc.value)
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+@pytest.mark.parametrize(
+    ("subtype", "message", "expected"),
+    [
+        ("error_during_execution", "Usage limit reached", "rate_limited"),
+        ("error_max_turns", "", "cli_failed"),
+        ("error_during_execution", "Permission denied", "permission_denied"),
+    ],
+)
+def test_claude_failure_ignores_result_metadata(exit_code, subtype, message, expected):
+    stdout = json.dumps(
+        {
+            "type": "result",
+            "is_error": True,
+            "subtype": subtype,
+            "result": message,
+            "permission_denials": [],
+            "modelUsage": {"reader": {}},
+        }
+    )
+    completed = subprocess.CompletedProcess(["claude"], exit_code, stdout, "")
+    with pytest.raises(TerminalError) as exc:
+        runner._answer(recipe_for("claude-code"), completed)
+    assert exc.value.backend_code == expected
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "failure", "expected"),
+    [
+        (1, None, "cli_failed"),
+        (1, {"type": "error", "message": "429 Too many requests"}, "rate_limited"),
+        (
+            1,
+            {"type": "turn.failed", "error": {"message": "Permission denied"}},
+            "permission_denied",
+        ),
+        (0, {"type": "turn.failed", "error": {"message": "Crashed"}, "model": "x"}, "cli_failed"),
+    ],
+)
+def test_codex_failure_ignores_document_text_and_metadata(exit_code, failure, expected):
+    item = {"type": "agent_message", "text": "401(k) contributions require written permission"}
+    stdout = json.dumps({"type": "item.completed", "item": item})
+    if failure:
+        stdout += "\n" + json.dumps(failure)
+    completed = subprocess.CompletedProcess(["codex"], exit_code, stdout, "")
+    with pytest.raises(TerminalError) as exc:
+        runner._answer(recipe_for("codex"), completed)
+    assert exc.value.backend_code == expected
 
 
 def test_conformance(programs):
