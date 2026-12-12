@@ -83,7 +83,7 @@ mkdir -p corpus && cp sample.pdf corpus/a.pdf && cp sample.pdf corpus/b.pdf && e
 
 ### 1. Parse a directory and read the envelope
 
-`--save-dir out` writes each item's own `response` under `out/`, next to the envelope on stdout.
+`--save-dir out` saves each successful response under `out/`. The command prints the batch envelope on stdout.
 
 ```bash
 uv run openreading parse corpus/ --backend pymupdf --save-dir out > batch.json
@@ -94,11 +94,10 @@ uv run openreading parse corpus/ --backend pymupdf --save-dir out > batch.json
 [3/3] c.txt failed unsupported_format: pymupdf cannot read c.txt. It reads pdf, xps, epub, mobi, cbz, svg, and this file is not one of them.
 ```
 
-**You should see** one progress line per file on stderr, exit 0, and pure JSON in `batch.json`.
-The `.txt` is a skip with a reason, never a crash. PyMuPDF also writes two lines of its own to
-stderr, a `fitz` deprecation notice and a `pymupdf_layout` advisory. Neither changes what the run
-produces. Here `out/a.pdf.json` and `out/b.pdf.json` hold those two responses, with subdirectories
-preserved.
+**You should see** one progress line per file on stderr and exit 4 for a partial batch.
+In `batch.json`, both PDFs succeeded and `c.txt` is a failed item with the reason `unsupported_format`.
+The two PDF responses are saved as `out/a.pdf.json` and `out/b.pdf.json`.
+PyMuPDF may also print advisory messages on stderr. They leave the JSON output unchanged.
 
 Those files appear once, after the last item finishes and the envelope is assembled, rather than as
 each item completes. An interrupted run therefore writes none of them, however many items already
@@ -114,7 +113,7 @@ run](#sizing-a-large-run) has the shard recipe that does protect a long run.
     { "source": { "filename": "a.pdf", "format": "pdf", "path": "corpus/a.pdf", "relpath": "a.pdf", "size_bytes": 8688, "sha256": "…" },
       "state": "succeeded", "response": { "schema_version": "0.4", "…": "…" }, "transport": "platform" },
     { "source": { "relpath": "b.pdf", "…": "…" }, "state": "succeeded", "response": "…", "transport": "platform" },
-    { "source": { "filename": "c.txt", "format": "txt", "path": "corpus/c.txt", "relpath": "c.txt", "size_bytes": 1, "sha256": "…" },
+    { "source": { "filename": "c.txt", "format": "txt", "path": "corpus/c.txt", "relpath": "c.txt", "size_bytes": 3, "sha256": "…" },
       "state": "failed", "error": { "code": "unsupported_format", "message": "pymupdf cannot read c.txt. It reads pdf, xps, epub, mobi, cbz, svg, and this file is not one of them." } } ],
   "summary": { "total": 3, "succeeded": 2, "failed": 1, "duration_ms": 49.0, "pages_processed": 4, "backends": { "pymupdf": 2 } } }
 ```
