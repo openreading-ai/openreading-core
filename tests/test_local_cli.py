@@ -74,6 +74,8 @@ if "hang" in args:
         "import time,pathlib;time.sleep(1);pathlib.Path(" + repr(log + ".orphan") + ").touch()"])
     time.sleep(60)
 answer = '{"number":42}' if '"number"' in prompt else "# Title\nText"
+if '"document_type"' in prompt:
+    answer = '{"document_type":"letter"}'
 if "malformed" in args:
     answer = "wrong"
 if "partial" in args:
@@ -189,6 +191,79 @@ def test_original_document_and_schema_go_to_one_unattended_session(programs, too
     assert any(w["code"] == "field_citation_unavailable" for w in result["warnings"])
     assert result["backend_raw"]["payload"]["cli_version"] == "fixture 1.0"
     schemas.validate_response(result)
+
+
+@pytest.mark.parametrize(("backend", "command"), [("claude", "--print"), ("codex", "exec")])
+def test_parse_model_reads_folder_without_yaml(programs, tmp_path, capsys, backend, command):
+    folder = tmp_path / "input files"
+    (folder / "sub").mkdir(parents=True)
+    for name in ("a.txt", "sub/b.txt"):
+        (folder / name).write_text(name)
+    argv = ["parse", str(folder), "--backend", backend, "--model", "chosen-model"]
+    assert main([*argv, "--extract", "--save-dir", "out"]) == 0
+    batch = json.loads(capsys.readouterr().out)
+    assert batch["summary"]["succeeded"] == 2
+    for name in ("a.txt", "sub/b.txt"):
+        saved = json.loads((tmp_path / "out" / f"{name}.json").read_text())
+        assert saved["backend"]["id"] == backend
+        assert saved["typed_fields"]["document_type"]["value"] == "letter"
+    calls = [json.loads(line)["args"] for line in programs.read_text().splitlines()]
+    assert len(calls) == 2
+    for args in calls:
+        assert command in args and args[args.index("--model") + 1] == "chosen-model"
+    assert not (tmp_path / "openreading.yaml").exists()
+    assert backend not in registry.known_backends()
+
+
+def test_parse_model_overrides_only_this_call(programs, tmp_path):
+    path = tmp_path / "readers.yaml"
+    original = yaml.safe_dump(settings(reasoning_effort="high"))
+    path.write_text(original)
+    doc = tmp_path / "test.txt"
+    doc.write_text("Example")
+    argv = ["parse", str(doc), "--config", str(path), "--backend", "reader"]
+    assert main([*argv, "--model", "one-off"]) == 0
+    assert main(argv) == 0
+    calls = [json.loads(line)["args"] for line in programs.read_text().splitlines()]
+    assert [a[a.index("--model") + 1] for a in calls] == ["one-off", "my-model"]
+    assert all("high" in " ".join(a) for a in calls)
+    assert path.read_text() == original
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--backend", "claude"],
+        ["--backend", "pymupdf", "--model", "some-model"],
+        ["--strategy", "fast", "--model", "some-model"],
+        ["--no-strategy", "--model", "some-model"],
+        ["--backend", "codex", "--model=--trust"],
+    ],
+)
+def test_invalid_parse_model_never_runs_a_reader(programs, tmp_path, capsys, options):
+    doc = tmp_path / "test.txt"
+    doc.write_text("Example")
+    assert main(["parse", str(doc), *options]) == 2
+    captured = capsys.readouterr()
+    assert "--model" in captured.err and not captured.out
+    assert not programs.exists()
+
+
+def test_parse_model_rejects_a_profile_that_redirects_the_program(programs, tmp_path, capsys):
+    path = tmp_path / "openreading.yaml"
+    path.write_text(yaml.safe_dump({"version": 1, "providers": {"claude": PROFILE}}))
+    doc = tmp_path / "test.txt"
+    doc.write_text("Example")
+    assert main(["parse", str(doc), "--backend", "claude", "--model", "opus"]) == 2
+    assert "claude" in capsys.readouterr().err
+    assert not programs.exists()
+
+
+def test_parse_model_honors_an_explicit_config_error(programs, capsys):
+    argv = ["parse", "inbox/", "--backend", "codex", "--model", "example"]
+    assert main([*argv, "--config", "missing.yaml"]) == 3
+    assert "missing.yaml" in capsys.readouterr().err
+    assert not programs.exists()
 
 
 def test_discovery_requires_a_named_profile_or_explicit_config(programs, tmp_path):

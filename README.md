@@ -155,10 +155,25 @@ tesseract                      oss_library        no          tesseract binary (
 
 ## Codex and Claude Code
 
-Use the command you already run in a terminal. Install and sign in to either `codex` or `claude`
-on the machine running OpenReading. The interactive wizard requires a terminal and the `[setup]` extra included above.
-Run `uv run openreading setup --provider` to choose the CLI, enter a model ID and save a profile in `openreading.yaml`.
-The profile name is the backend ID you pass to `--backend`.
+You can read a folder from the terminal without starting a server or writing YAML.
+Install and sign in to `claude` or `codex` on the machine running OpenReading.
+Choose one command below and use a model ID your account can access.
+Each file starts a session with the program's tools and permissions. It can send content to its provider and incur charges.
+
+```bash
+uv run openreading parse 'examples/bank/*.pdf' --backend claude --model claude-opus-5-5 \
+  --extract --save-dir claude-out > claude-batch.json
+
+uv run openreading parse 'examples/bank/*.pdf' --backend codex --model gpt-5.4 \
+  --extract --save-dir codex-out > codex-batch.json
+```
+
+The quoted glob selects only PDFs. Replace it with a folder path to read every file recursively.
+`--save-dir` writes one JSON file per successful read. The redirected batch JSON includes failures too.
+Keep both outputs outside the input folder so later runs do not read them again.
+
+To save a model, run `uv run openreading setup --provider` in a terminal with the `[setup]` extra.
+Use the saved name with `--backend` and add `--model ID` to override its model for one run.
 
 To try the [example configuration](examples/configs/17-installed-cli.yaml) without editing your own file,
 check the example model IDs against your account. Validate the file without sending a document.
@@ -168,8 +183,7 @@ uv run openreading strategy validate --config examples/configs/17-installed-cli.
 # examples/configs/17-installed-cli.yaml: OK (0 strategies)
 ```
 
-Choose either command below. Each starts a real session using the CLI's tools, permissions and sign-in.
-The program can send content to its model provider and incur charges. Use documents you trust.
+These examples use the model IDs saved in the sample file. Use documents you trust.
 
 ```bash
 uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \

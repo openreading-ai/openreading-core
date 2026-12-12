@@ -390,6 +390,10 @@ The program decides how to inspect a private working copy with its configured to
 It can contact a model service and spend credits. Review the [security boundary](../../../SECURITY.md#installed-command-line-readers)
 before processing sensitive or untrusted files.
 
+For a single run, use `parse` with `--backend claude --model opus` or `--backend codex --model gpt-5.4`.
+These shortcuts need no saved profile. If a profile already uses that name, its tool must match the requested program.
+You can also pass `--model ID` with any installed CLI profile to keep its other settings for this run.
+
 #### Set up a reader
 
 1. Install the program on the machine running OpenReading and sign in there.

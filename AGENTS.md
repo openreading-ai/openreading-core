@@ -14,7 +14,9 @@ methods.
 ## Reading with Codex or Claude Code
 
 A backend reads one document. An installed CLI profile pairs a local program with a model under a backend name.
-Start with [the complete example](examples/configs/17-installed-cli.yaml) and the [adapter guide](src/openreading/adapters/README.md#installed-cli).
+For a single run, use `openreading parse inbox/ --backend claude --model opus --extract --save-dir out/`.
+Use `--backend codex --model ID` for Codex. Neither command needs a YAML file.
+For saved profiles, see [the complete example](examples/configs/17-installed-cli.yaml) and the [adapter guide](src/openreading/adapters/README.md#installed-cli).
 
 - Use the profile name with `--backend`, such as `codex-read` or `claude-read`. The corresponding
   `tool` values are `codex` and `claude-code`. The Claude Code executable is `claude`.
@@ -34,7 +36,8 @@ Start with [the complete example](examples/configs/17-installed-cli.yaml) and th
   before trusting a successful exit. A timed-out reader can leave an earlier result as the final answer.
 - Treat a live read as use of the operator's account and configured tools. The CLI may send content
   off the machine or spend credits. A temporary working directory does not confine tools.
-- Keep invocation options in `src/openreading/adapters/local_cli/recipes.yaml` and model choices in profile YAML.
+- Keep invocation options in `src/openreading/adapters/local_cli/recipes.yaml` and saved model choices in profile YAML.
+  On `parse`, `--model` overrides an installed CLI profile for that run only.
   Use `tests/test_local_cli.py` for offline fixtures. The opt-in live tests use synthetic files and real accounts.
 
 For an authorized test with the sample configuration, check the model ID before the second command.

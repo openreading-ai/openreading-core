@@ -198,6 +198,32 @@ def _read_extraction_schema(path: str) -> dict[str, Any]:
         raise _InputFileError(str(e)) from e
 
 
+# These names select installed programs only for an explicit, single-run model choice.
+_CLI_TOOLS = {"claude": "claude-code", "codex": "codex"}
+
+
+def _parse_model_config(loaded: config.LoadedFile | None, backend: str | None, model: str) -> dict:
+    """Give a file or a whole batch one in-memory profile without editing the user's YAML."""
+    if not backend:
+        raise ConfigError("--model requires --backend claude, --backend codex or a CLI profile")
+    # Passing a mapping to the API counts as explicit configuration. Keep the original
+    # discovery restrictions on every other installed program in the project.
+    profiles = loaded.profiles_for(backend) if loaded else {}
+    profile = profiles.get(backend)
+    tool = _CLI_TOOLS.get(backend)
+    if profile is None and tool:
+        profile = {"kind": "local-cli", "tool": tool}
+    if not profile or profile["kind"] != "local-cli":
+        raise ConfigError(f"--model requires an installed CLI reader. Check --backend {backend}.")
+    if tool and profile["tool"] != tool:
+        raise ConfigError(
+            f"--backend {backend} --model conflicts with the configured tool. Check the profile name."
+        )
+    profiles[backend] = {**profile, "model": model}
+    config.validate_providers({backend: profiles[backend]}, source="--model")
+    return {**(loaded.raw if loaded else {"version": 1}), "providers": profiles}
+
+
 def cmd_parse(args) -> int:
     """`openreading parse`: one document, or a batch when the sources look like one
     (`looks_batch`). Exit codes are in the `openreading.cli` docstring."""
@@ -210,13 +236,27 @@ def cmd_parse(args) -> int:
         )
         return 2
     label = args.backend or (f"strategy:{args.strategy}" if args.strategy else "default")
-    if args.backend:
+    if args.model is not None:
+        try:
+            loaded = config.load(args.config)
+        except ConfigError as e:
+            print(f"[parse] {e}", file=sys.stderr)
+            return 3
+        try:
+            args.config = _parse_model_config(loaded, args.backend, args.model)
+        except ConfigError as e:
+            print(f"[parse] {e}", file=sys.stderr)
+            return 2
+    elif args.backend:
         # belt to argparse's `choices` braces: the slug must also resolve in the catalog, so a
         # divergence surfaces as exit 2 here rather than a traceback deeper in the run.
         try:
             make_adapter(args.backend)
         except KeyError as e:
-            print(f"[parse] {e}", file=sys.stderr)
+            if args.backend in _CLI_TOOLS:
+                print(f"[parse] specify --model ID for --backend {args.backend}", file=sys.stderr)
+            else:
+                print(f"[parse] {e}", file=sys.stderr)
             return 2
 
     overrides: dict[str, Any] = {}
@@ -2036,7 +2076,7 @@ More: openreading help mcp""",
     "parse": """\
 Examples:
   openreading parse examples/ --backend pymupdf > all.json   # a whole folder
-  openreading parse examples/ --backend pymupdf --jobs 4 --save-dir out/
+  openreading parse inbox/ --backend claude --model opus --save-dir out/
   openreading parse 'scans/**/*.png' --backend tesseract     # a glob, quoted
   openreading parse examples/john_smith_1000_2026_01.pdf --backend pymupdf
   openreading parse doc.pdf --backend google-gemini --schema fields.json
@@ -2727,11 +2767,11 @@ def build_parser() -> argparse.ArgumentParser:
     choose.add_argument(
         "--backend",
         default=None,
-        choices=sorted(known_backends()),
+        choices=sorted({*known_backends(), *_CLI_TOOLS}),
         # The choices still gate the value and still print in full on an invalid one; the metavar
         # only keeps fifteen slugs out of the usage line, where they buried the English.
         metavar="SLUG",
-        help="run one named backend (`openreading backends` lists the ids)",
+        help="run a named backend, or use claude or codex with --model",
     )
     choose.add_argument(
         "--strategy",
@@ -2747,6 +2787,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     choose.add_argument(
         "--config", default=None, metavar="PATH", help="path to an openreading.yaml"
+    )
+    choose.add_argument(
+        "--model",
+        metavar="ID",
+        help="choose a model for every input in this run with --backend claude, "
+        "--backend codex or a saved CLI profile. Leaves YAML unchanged",
     )
     ask = parse.add_argument_group("what to ask the backend for")
     ask.add_argument(

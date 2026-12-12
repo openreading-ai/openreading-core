@@ -202,6 +202,9 @@ Everything an agent needs to act (succeed, retry, escalate, reject) is a typed f
 
 ### Invoke it
 
+For one run without YAML, use `parse` with `--backend claude --model opus` or `--backend codex --model gpt-5.4`.
+The [folder example](../../examples/README.md#read-a-mixed-folder-with-an-installed-cli) saves each successful response and a batch report.
+
 List configured readers with `uv run openreading backends`. An installed CLI profile appears by its configured name.
 For example, the [sample configuration](../../examples/configs/17-installed-cli.yaml) defines `codex-read` and `claude-read`.
 The profile name selects a program and model. The program uses its own sign-in and can send content to its provider.
@@ -220,7 +223,6 @@ Choose the output independently of the model.
 - Use `--schema drawing_title_block` for a defined set of fields. Inspect `typed_fields` and `schema_check`.
   A valid result can still contain a transcription error. Verify important values against the source.
 - A folder yields one response or error per file. Inspect `items[].state` and each returned `response.status.state`.
-  See [the mixed folder example](../../examples/README.md#read-a-mixed-folder-with-an-installed-cli).
 
 From a shell, the exit code is the first branch. `3` means it cannot run, and stderr says why:
 

@@ -181,19 +181,22 @@ includes those supporting files, and unsupported formats become failed items in 
 
 ## Read a mixed folder with an installed CLI
 
-Use the [installed CLI example](configs/17-installed-cli.yaml) after signing in and checking the model ID.
+Sign in to Claude Code and check that your account can use the example model.
 Each file starts a separate session that can send data to the provider and incur charges.
 A quoted glob limits this example to the three PDFs and leaves their expected JSON records out.
 
 ```bash
 uv run openreading parse 'examples/bank/*.pdf' \
-  --config examples/configs/17-installed-cli.yaml --backend claude-read \
+  --backend claude --model claude-opus-5-5 \
   --extract --save-dir results > batch.json
 jq '.summary, (.items[] | {file: .source.relpath, state, error})' batch.json
 ```
 
 Replace the glob with a folder path to include subfolders. Keep results outside the input folder to avoid reading them again.
-Use `--backend codex-read` for the same task with Codex. The [batch guide](../src/openreading/batch/README.md)
+Use `--backend codex --model gpt-5.4` for the same task with Codex.
+To reuse a saved model, pass `--config examples/configs/17-installed-cli.yaml --backend claude-read`
+from the [installed CLI example](configs/17-installed-cli.yaml) in place of the backend and model flags.
+The [batch guide](../src/openreading/batch/README.md)
 explains per-file failures and the default limit of 200 inputs.
 
 With `--extract`, every input uses the generic schema. For detailed line items, select the RFQ alone

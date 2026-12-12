@@ -459,10 +459,24 @@ is required (else exit 2).
       --schema bank_statement
     openreading parse loan.pdf --strategy cheap_first
 
-Single-document flags:
+For one run, choose your installed program and model without a YAML file.
+Each file starts a session that can use your account, tools and credits.
+Keep the output directory and batch JSON outside the folder you read.
+
+    openreading parse inbox/ --backend claude --model opus \
+      --extract --save-dir out/ > batch.json
+    openreading parse invoice.pdf --backend codex --model gpt-5.4
+
+Reader and output options:
   --backend SLUG      one built-in ID or configured profile name.
                       Run `openreading backends` to list both kinds.
+                      With --model you can also use claude or codex.
                       An unknown name exits 2.
+  --model ID          choose a model for every file in this run.
+                      A saved CLI profile keeps its other settings.
+                      The command leaves the YAML file unchanged.
+                      Strategies and other backend types reject this
+                      option with exit 2.
   --strategy NAME     a strategy or preset; the response then carries an
                       `orchestration` block. An unknown name is exit 2
                       (`unknown_strategy`, DECISIONS D-v3-2).
@@ -1005,7 +1019,7 @@ The program decides how to inspect each file. Plain parse transcribes
 it. Use `--extract` for generic fields or `--schema` to name a field set.
 One schema applies to every input in a folder.
 
-Give each model its own profile and switch with `--backend NAME`.
+Use `parse --backend NAME --model ID` to override a saved CLI model once.
 The optional `reasoning_effort` passes an effort level to the program.
 Outside strategies, `timeout_s` defaults to 300 seconds per document.
 A strategy shares 120 seconds per document by default. To give a

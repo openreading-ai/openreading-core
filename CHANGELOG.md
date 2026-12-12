@@ -5,6 +5,8 @@
 ### Added
 
 - `openreading setup --provider` adds Codex and Claude Code profiles with the model you choose for each task.
+- `openreading parse` accepts `--backend claude` or `--backend codex` with `--model ID` for one file or a folder.
+  You can also override a saved CLI profile's model for one run without editing YAML.
 - [Example 17](examples/configs/17-installed-cli.yaml) shows how to switch models by profile name for a file or folder.
   Use `--extract` for generic fields or `--schema rfq` for the named schema.
 - `openreading backends --check NAME` checks the installed reader's sign-in without sending a document.

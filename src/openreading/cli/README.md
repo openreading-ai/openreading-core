@@ -203,9 +203,12 @@ is not one it reads.
 
 ## Recipes
 
-### Run an installed CLI on a document
+### Run an installed CLI on a file or folder
 
-Use `uv run openreading setup --provider` to save a model under a backend name.
+For one run, pass `--backend claude --model opus` or `--backend codex --model gpt-5.4` to `parse`.
+The [folder example](../../../examples/README.md#read-a-mixed-folder-with-an-installed-cli) saves one response per successful file.
+Use `uv run openreading setup --provider` to save a model under a backend name for repeated runs.
+Adding `--model ID` to a saved CLI profile changes the model for this run only.
 The [installed CLI guide](../adapters/README.md#installed-cli) explains sign-in, permissions and usage charges.
 These commands use the [example configuration](../../../examples/configs/17-installed-cli.yaml) from the repository root.
 Choose one command after confirming its model is available to your account.
