@@ -106,7 +106,7 @@ uv sync --all-extras --dev       # every backend extra + the dev tools (same as 
 uv run openreading backends      # one row per backend, with a CONFIGURED column and the variables each backend still needs
 ```
 
-Without uv, run `python3 -m venv .venv && .venv/bin/pip install -e '.[pymupdf,tesseract,server]'`
+Without uv, run `python3 -m venv .venv && .venv/bin/pip install -e '.[pymupdf,tesseract,server,setup]'`
 and type `.venv/bin/openreading …` wherever this page says `uv run openreading …`. In that venv,
 `openreading backends` marks a hosted backend as missing an extra rather than a variable.
 
@@ -124,7 +124,7 @@ uv run openreading help docling
 ```
 
 These chapters cover text extraction versus OCR, asset downloads, `.env` paths, small test conversions,
-and timeout limits. The [local setup walkthrough](src/openreading/adapters/README.md#local-setup-walkthrough)
+and timeout limits. The [local setup walkthrough](src/openreading/adapters/README.md#local-setup)
 connects installation to a readable result and a configured `openreading serve` process.
 
 ### Two local backends to start with
@@ -156,9 +156,9 @@ tesseract                      oss_library        no          tesseract binary (
 ## Codex and Claude Code
 
 Use the command you already run in a terminal. Install and sign in to either `codex` or `claude`
-on the machine running OpenReading. Run `uv run openreading setup --provider` to choose the CLI,
-enter a model ID and save a profile in `openreading.yaml`. A profile gives that combination a
-backend name you can pass to `--backend`.
+on the machine running OpenReading. The interactive wizard requires a terminal and the `[setup]` extra included above.
+Run `uv run openreading setup --provider` to choose the CLI, enter a model ID and save a profile in `openreading.yaml`.
+The profile name is the backend ID you pass to `--backend`.
 
 To try the [example configuration](examples/configs/17-installed-cli.yaml) without editing your own file,
 check the example model IDs against your account. Validate the file without sending a document.
@@ -334,15 +334,15 @@ verdict is `equivalent`, because one misread label is not enough to call a winne
 
 **Route.** Inspect the default chain before any reader receives a document.
 This example tries two offline readers in order. An explicit backend selection overrides that default.
-Save the example in a directory without an existing `openreading.yaml` to avoid overwriting your profiles.
+Run this from the repository root. A separate file keeps the profiles in your `openreading.yaml` intact.
 
 ```bash
-cat > openreading.yaml <<'YAML'
+cat > route-example.yaml <<'YAML'
 version: 1
 policy:
   backends: [pymupdf, tesseract]
 YAML
-uv run openreading route examples/john_smith_1000_2026_01.pdf
+uv run openreading route examples/john_smith_1000_2026_01.pdf --config route-example.yaml
 ```
 ```json
 { "chosen": "pymupdf",
@@ -351,7 +351,7 @@ uv run openreading route examples/john_smith_1000_2026_01.pdf
   "terminal_reason": null }
 ```
 
-The route command discovered `openreading.yaml` in the working directory and printed the plan.
+The route command used the named file and printed the plan without reading the document.
 Add `--run` to execute the chain and return the resulting envelope alongside it.
 If PyMuPDF fails, the router tries the entries in `fallbacks` in the order shown.
 For a chain using an installed CLI, explicitly select a trusted configuration with `--config PATH` or export
@@ -584,7 +584,7 @@ command.
 | complete, generously commented `openreading.yaml` files, from simple defaults to composed strategies | [Configuration examples](examples/configs/README.md) |
 | read files with Codex or Claude Code and change models per task | [Quickstart](#codex-and-claude-code), [example YAML](examples/configs/17-installed-cli.yaml), [installed CLI reference](src/openreading/adapters/README.md#installed-cli) |
 | connect an endpoint or find a backend's credential source | [Provider profiles](src/openreading/adapters/README.md#provider-profiles), `openreading help setup`, and `openreading help keys` |
-| install local engines, enable OCR, and distinguish Docling Slim from Docling Serve | `uv run openreading help local-ocr`, then [local setup walkthrough](src/openreading/adapters/README.md#local-setup-walkthrough) |
+| install local engines, enable OCR, and distinguish Docling Slim from Docling Serve | `uv run openreading help local-ocr`, then [local setup walkthrough](src/openreading/adapters/README.md#local-setup) |
 | each backend's variables, runtime location, and env-var precedence rules | [`src/openreading/adapters/README.md`](src/openreading/adapters/README.md), then `uv run python -m pydoc openreading.credentials` |
 | the exact JSON shapes (the contract) | [`src/openreading/schemas/README.md`](src/openreading/schemas/README.md), then the `*.json` files beside it |
 | how to cascade backends under quality gates, race them, or compare them from one file | [Strategies](src/openreading/strategies/README.md) |

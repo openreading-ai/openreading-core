@@ -17,13 +17,25 @@ fields: outputs, extraction schema, features, and pages. Batch items fail indepe
 into an ``extraction_schema`` that holds only ``instructions``. A request with no
 ``extraction_schema`` gets none.
 
-``POST /v1/jobs`` starts an in-memory job. ``GET /v1/jobs/{job_id}`` advances or reads it, while
+An HTTP extraction with a named bank schema needs the complete object from
+``openreading schema show NAME`` in ``extraction_schema.json_schema``.
+
+``POST /v1/jobs`` starts an in-memory job and waits for backend submission.
+An installed CLI runs during submission. The initial request waits for that session to finish.
+``GET /v1/jobs/{job_id}`` advances or reads the job, while
 ``DELETE /v1/jobs/{job_id}`` drops its local record. A configured API key can read or delete only
 jobs it submitted, and a backend scope still applies before polling. The store is process-local
 and does not use the run ledger. A count limit caps submissions, and terminal records expire by age.
 ``OPENREADING_JOB_TTL_S`` expires terminal jobs only. A job that never finishes keeps its slot
 until its owner deletes it or the process restarts. Deletion does not call the backend's cancel
 method, so remote work and charges may continue after the local record disappears.
+
+Time budgets
+------------
+HTTP requests have no per-document ``deadline_ms`` override. Direct installed CLI profiles use
+``timeout_s`` from the deployment file, defaulting to 300 seconds per document.
+The strategy limit defaults to 120 seconds per document. Change it with top-level
+``limits.max_duration_per_doc``. Sequential steps share the remaining time.
 
 HTTP status codes
 -----------------

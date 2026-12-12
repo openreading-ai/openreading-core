@@ -2042,9 +2042,10 @@ Examples:
   openreading parse doc.pdf --backend google-gemini --schema fields.json
   openreading parse doc.pdf --strategy fast > run.json   # follow a plan
 
-One file or URL prints one response. A folder, a glob, or two or more
-arguments prints one batch-result over all of them. Unsupported formats are
-skipped in a batch. One file with an unsupported extension exits 3.
+One file or URL prints one response. A folder, glob or multiple files
+produce a batch. A reader's refusal becomes a failed item. An installed
+CLI can start a billable session for each selected file. Use a quoted
+glob such as 'examples/bank/*.pdf' to limit the files you send.
 
 Then:
   openreading help response      # understand the JSON and optional fields
@@ -3061,8 +3062,8 @@ def build_parser() -> argparse.ArgumentParser:
         dest="deadline_s",
         metavar="SECONDS",
         help="absolute time budget override, in seconds, applied to every fanned-out backend. "
-        "Defaults to 120s for built-ins. Provider profiles allow 300s per chat call when "
-        "omitted. A non-positive value (0 or negative) means fail fast",
+        "Built-ins default to 120s. Endpoint profiles default to 300s per chat call "
+        "and CLI profiles to 300s per document. Zero or less means fail fast",
     )
     show = compare.add_argument_group("how it prints")
     show.add_argument(

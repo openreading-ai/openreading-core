@@ -19,14 +19,19 @@ Start with [the complete example](examples/configs/17-installed-cli.yaml) and th
 - Use the profile name with `--backend`, such as `codex-read` or `claude-read`. The corresponding
   `tool` values are `codex` and `claude-code`. The Claude Code executable is `claude`.
   The hosted `anthropic-claude` adapter has its own credentials.
-- Use `openreading backends` for offline discovery. Use `openreading backends --check NAME` for the
-  installed program's sign-in status. Neither proves that the selected model can read the document.
-- Pass a trusted file with `--config` for strategies or default chains using installed programs.
-  A discovered project file alone cannot send documents through an installed reader's account.
+- Use `openreading backends` for offline discovery and `backends --check NAME` to check sign-in.
+  Select a file with `OPENREADING_CONFIG` for these commands. The `backends` command has no `--config` flag.
+  For example, `OPENREADING_CONFIG=examples/configs/17-installed-cli.yaml uv run openreading backends --check codex-read`
+  checks the installed program's sign-in without testing model access.
+- With a discovered project file, a read can use an installed CLI only when you name the profile directly.
+  For strategies or default chains, pass a trusted file with `--config` or export `OPENREADING_CONFIG`.
   HTTP also requires `allow_http: true` on the profile. Keep that opt-in in the operator's deployment file.
 - Use `--extract` for a mixed folder or `--schema drawing_title_block` for a known field set.
   Omitting both asks for transcription. Each file gets its own session and result.
   Check `status.state`, `warnings` and `schema_check` for each response. Schema validity cannot establish factual accuracy.
+- Direct CLI profiles default to 300 seconds per document. Strategies share 120 seconds per document by default.
+  Raise the strategy limit with top-level `limits: {max_duration_per_doc: 10m}`. Check `orchestration.attempts`
+  before trusting a successful exit. A timed-out reader can leave an earlier result as the final answer.
 - Treat a live read as use of the operator's account and configured tools. The CLI may send content
   off the machine or spend credits. A temporary working directory does not confine tools.
 - Keep invocation options in `src/openreading/adapters/local_cli/recipes.yaml` and model choices in profile YAML.

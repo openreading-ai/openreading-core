@@ -566,8 +566,14 @@ the leaderboard on.
 `reader-strategy.yaml`. Choose a model your [installed Codex CLI](../adapters/README.md#installed-cli) can use.
 The second step can send the file to your model provider and use account credits.
 
+A strategy has 120 seconds per document by default. The top-level `limits` below raises that to ten minutes.
+In a sequential strategy, each step receives the time left after earlier steps.
+The strategy supplies that deadline in place of the CLI profile's `timeout_s`.
+A shorter step budget still applies. Parallel readers each receive a separate 120-second execution budget.
+
 ```yaml
 version: 1
+limits: {max_duration_per_doc: 10m}
 providers:
   codex-read: {kind: local-cli, tool: codex, model: gpt-5.4}
 strategies:
@@ -581,9 +587,14 @@ Validation checks the configuration without reading a document. The parse runs t
 
 ```bash
 uv run openreading strategy validate --config reader-strategy.yaml
-uv run openreading parse examples/john_smith_1000_2026_01.pdf \
-  --config reader-strategy.yaml --strategy read_text
+uv run openreading parse examples/1040-1988.pdf \
+  --config reader-strategy.yaml --strategy read_text > read-text.json
+uv run openreading explain read-text.json
 ```
+
+The scan has little embedded text, so the quality check should send it to Codex.
+Check the attempts and the chosen backend. A timeout can leave the PyMuPDF result in place
+even when the command exits successfully.
 
 **Apply a preset when no backend is named.** Put `defaults: {strategy: offline_first}` above
 `strategies:`. A request with `backend.id: null`, or `openreading.run("sample.pdf",

@@ -115,7 +115,7 @@ The table below tells you which guide answers which need and how long each takes
 
 | You want to… | Guide | Read time |
 |---|---|---|
-| set up local OCR, language data, and Docling models | [Local setup](adapters/README.md#local-setup-walkthrough), or `uv run openreading help local-ocr` | 10 min |
+| set up local OCR, language data, and Docling models | [Local setup](adapters/README.md#local-setup), or `uv run openreading help local-ocr` | 10 min |
 | use Codex or Claude Code on one document or a folder | [Agent instructions](#invoke-it), [example YAML](../../examples/configs/17-installed-cli.yaml), [CLI profiles](adapters/README.md#installed-cli) | 5 min |
 | set up a model endpoint and inspect credential sources | [Provider profiles](adapters/README.md#provider-profiles), `openreading help setup`, and `openreading help keys` | 5 min |
 | retrieve retained local evidence through an agent | [MCP tools](mcp_server/README.md) | 5 min |

@@ -62,8 +62,10 @@ Environment variables this module reads
 `NO_COLOR`: read by `rich`. Set to any value, the output carries no colour and keeps every mark
 and word.
 
-Exit codes: 0 done, 2 no terminal, no `[setup]` extra, or no keychain, 3 an `openreading.yaml`
-that does not load, 130 stopped with Ctrl+C.
+Exit 0 means setup completed. Exit 2 covers a missing terminal or `[setup]` extra.
+The default setup flow also exits 2 without a keychain. The `--provider` flow can add an
+installed CLI profile without one. Exit 3 means the configuration failed to load.
+An interruption with Ctrl+C exits 130.
 """
 
 from __future__ import annotations
@@ -110,8 +112,9 @@ Then:
   openreading backends               # CONFIGURED reads yes
   openreading parse FILE --backend SLUG
 
-Exits: 0 done. 2 no terminal, no [setup] extra, or no keychain. 3 an
-openreading.yaml that does not load. 130 stopped with Ctrl+C.
+Exits: 0 done. 2 missing terminal, [setup] extra or required keychain.
+The --provider flow can add a CLI profile without a keychain.
+3 invalid configuration. 130 stopped with Ctrl+C.
 
 More: openreading help setup"""
 

@@ -221,10 +221,15 @@ local or behind a gateway):
     openreading serve
     # GET /healthz · GET /v1/backends · POST /v1/parse {document, backend, ...} -> response
     # POST /v1/batch {documents: [...], backend} -> batch-result · POST /v1/compare {responses}
-    # POST /v1/route · POST /v1/jobs + GET /v1/jobs/{id} (async) · POST /v1/webhooks/{backend_id}
+    # POST /v1/route · POST /v1/jobs + GET /v1/jobs/{id} · POST /v1/webhooks/{backend_id}
     # POST /v1/backends/{id}/liveness (the probe RESULT is always 200, because "backend down" is a
     #   successful diagnostic; only 404 unknown backend / 403 scope_denied / 400 non-numeric
     #   `timeout_s` are raised, all before any probe runs)
+
+For installed CLI profiles, both `POST /v1/parse` and `POST /v1/jobs` wait for the read to finish.
+Direct reads use the profile's `timeout_s`, defaulting to 300 seconds per document.
+A strategy's outer limit defaults to 120 seconds per document. Sequential steps share this budget.
+Set top-level `limits: {max_duration_per_doc: 10m}` to allow ten minutes for the strategy.
 
 Responses on `/v1/parse`, `/v1/batch`, `/v1/compare` are schema-validated before they leave the
 process; async `/v1/jobs` responses come from the same round-trip-tested models but are NOT
@@ -392,8 +397,8 @@ prose. Branch on:
 - `orchestration.outcome "degraded"` + warning `quality_below_threshold`: every rung gated;
   this is the best result KEPT, not a clean pass -> escalate: a stronger backend, a `compare`
   strategy, or reject.
-- `status.state "partial"`: some channels/pages made it, some did not -> consume what is
-  present; read `warnings[]` for what is missing.
+- For `status.state="partial"`, inspect `status.error`, `warnings` and the channels that are present.
+  An installed reader can return `status.error.code="backend_validation"` for a malformed extraction.
 - warning `fallback_used` / `quality_escalated`: the named backend failed or gated and another
   answered -> fine to consume; log the trail. Unattended, treat `fallback_used` as alert-worthy,
   not routine: the run exits 0 either way, so a permanent host fault (an OCR binary that fell off
@@ -401,10 +406,9 @@ prose. Branch on:
   like a one-off vendor blip until someone reads the trail.
 - warning `confidence_unavailable`: this backend never emits confidence: absence, not zero ->
   do not gate on a number that is not there.
-- A FAILURE, and how you read its class depends on the surface you called. `timeout`,
-  `rate_limited`, `provider_error`, `invalid_input` and `auth` are NOT response values: they are
-  `on_error:` map keys you write in `openreading.yaml`, a config-authoring vocabulary. Do not look
-  for them in output. Per surface:
+- Check failures on the surface you called. A strategy's `on_error` keys describe how to react.
+  Some names also occur in adapter output. For example, an installed CLI can return `timeout`
+  or `rate_limited` as its backend code. The code alone does not tell you whether retrying will help.
     * Python raises a typed exception, and the type IS the branch: `RetryableError` (retry with
       backoff), `TerminalError` (do not retry), `UnsupportedFeatureError`, `ScopeRefused`,
       `MissingCredentialsError`, `PlanExhaustedError`, `UnknownStrategyError`,
@@ -421,19 +425,18 @@ prose. Branch on:
       `PlanExhaustedError` and `UnknownStrategyError` -- so catch those first or a broad
       `except TerminalError` swallows all three. Handling them as `TerminalError` is not WRONG
       (none is retryable), it just loses which one happened.
-    * HTTP returns `error.category`, machine-readable: `scope_denied` (403),
-      `unsupported_feature` (422), `terminal` (424 and 502), `plan_exhausted` (502),
-      `retryable_exhausted` (504), `scope_denied` (403), `unauthorized`, `unknown_backend`,
-      `unknown_strategy`, `bad_request`, `bad_signature`. On 424 the category is `terminal` and the
-      DISCRIMINATOR is `error.backend_code` (`missing_credentials` or `auth_rejected`), with
-      `missing_env[]` naming the vars.
+    * On HTTP errors inspect `error.category` and `error.backend_code` when present.
+      For an installed CLI, a deadline can yield HTTP 504 with `retryable_exhausted` and `timeout`.
+      A usage limit yields HTTP 502 with `terminal` and `rate_limited`.
+      HTTP 424 with `auth_rejected` calls for checking the installed program's sign-in.
+      Missing credentials use `missing_credentials` and can name variables in `error.missing_env`.
     * The CLI gives you the exit code and English on stderr, and exit 3 covers six conditions with
       opposite correct actions, such as a missing dependency and a `RetryableError`. It carries
       no machine-readable discriminator. An agent that must tell them apart
       calls Python or HTTP instead of parsing stderr.
-    * A single-document response never populates `status.error` at all. A batch item does:
-      `items[].error.code`, which is the adapter's `backend_code` when it set one and otherwise the
-      Python exception CLASS NAME. Open set, so match the ones you know and tolerate the rest.
+    * A single-document response can carry `status.error`, even on HTTP 200.
+      Batch failures carry `items[].error.code`. For returned responses also inspect
+      `items[].response.status`. Accept unknown codes in both locations.
   Inside a strategy trace the class is `error(<class>)` on the attempt, and `attempts[].code`
   carries the adapter's own failure code (e.g. `TesseractNotFoundError`). Branch on that `code`,
   not the class: `error(provider_error)` is the catch-all, and a missing local binary or an
@@ -445,14 +448,14 @@ prose. Branch on:
   deadline and IS worth retrying later. The CLI reports both as exit 3.
 - `MissingCredentialsError` (HTTP 424, `backend_code: missing_credentials`): names the exact env
   vars in `missing_env[]` -> provision keys.
-- batch `status "partial"` (CLI exit 4): per-item state + skip reasons enumerate exactly what
-  failed -> retry the failed subset only.
+- For a partial batch (CLI exit 4), check each failed item's reason before retrying that subset.
+  A file the reader refuses remains in the result as a failed item.
 - corpus verdict `divergent`: backends materially disagree on this document -> route it through
   a `compare:` + `then:` strategy.
 
-Why the output can be trusted blind: never fabricate (absence is signal); core holds no fact it
-cannot verify, so what reaches you was measured or came off the wire; the `orchestration` trace
-records machine-readably why every backend ran or did not.
+Check important field values against the source. A valid schema check only establishes that the
+returned values fit the requested structure. An earlier result can survive a later timeout, so
+inspect `orchestration.attempts` and `orchestration.chosen_backend` before accepting a strategy result.
 
 ONE trace vocabulary is closed, and it is not the whole trace. Every attempt's `category` comes
 from `openreading.strategies.trace.CATEGORIES`, a real 13-member frozenset you can import and
@@ -541,11 +544,9 @@ stage or profile grammar, which has no design record anywhere; `warnings[]` has 
 registry (the `openreading.schemas` docstring lists today's known codes, which is a list to read
 rather than an enum to validate against); the
 `orchestration` block's inner shape is not itself schema-validated, so every closed set inside it
-is a code-level guarantee only; `status.error` is never populated on a single-document response;
-`confidence` is populated only where a backend honestly has one; there is no run-stats
-projection. What one invocation actually did (backends eligible, attempted, dispatched; every
-switch and its reason; time and cost with honest unknowns) is spread across `warnings[]` prose,
-strategy `orchestration`, the batch summary and an armed ledger, with no common carrier
+is a code-level guarantee only. A backend can omit confidence. There is no run-stats projection.
+The record of eligible readers, attempts, switches, timing and cost spans several places.
+Inspect `warnings[]`, strategy `orchestration`, the batch summary and an armed ledger
 (design record: `design/run-stats-analytics.md`).
 
 Recently removed, and worth knowing if you read older material about this package: the compliance

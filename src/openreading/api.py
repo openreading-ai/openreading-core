@@ -1002,11 +1002,12 @@ def run(
     `deadline_ms` (BL-169) is the caller's absolute time budget for a DIRECTLY-NAMED backend only,
     forwarded to `run_request`'s named-backend branch (`prepare_named_backend`, BL-153's own
     plumbing). With no override, built-ins use `credentials.DEFAULT_DEADLINE_MS` (2 minutes).
-    A local CLI profile applies `timeout_s` to one document, including the program's version check.
+    Outside strategies, a CLI profile applies `timeout_s` per document, including the version check.
     An OpenAI-compatible endpoint applies it per chat call. Both default to 300 seconds.
     An explicit `deadline_ms` replaces either limit for a directly named backend.
     A CLI timeout ends the session. An endpoint can return completed pages as a partial parse.
-    The CLI spelling is `parse --deadline` in seconds. Chains and strategies manage their own budgets.
+    The CLI spelling is `parse --deadline` in seconds. A strategy supplies its own deadline.
+    Its default outer limit is 120 seconds per document. Set `limits.max_duration_per_doc` to change it.
 
     `on_run_armed` is invoked once with the run id immediately after the ledger arms.
     Only a strategy-dispatch path arms one, so a named-backend or resolved-chain run

@@ -355,19 +355,20 @@ A directly named built-in gets 120 seconds per document by default. A natively d
 An OpenAI-compatible provider profile allows 300 seconds per chat call by default, and its `timeout_s`
 key changes that. An explicit document deadline replaces the limit and bounds all its calls together. If time runs out between parse pages, completed pages are returned
 with `status.state` set to `partial` and an `output_truncated` warning.
-An installed CLI profile has one 300 second budget per document by default.
+Outside strategies, an installed CLI profile allows 300 seconds per document by default.
 Set `timeout_s` on the profile, or use `--deadline` for one directly named single-document run.
-A CLI timeout ends the session. A retry can use the account again.
+A timeout ends the session. A retry can use the account again.
 
 Within its retry budget the router retries a backend that returned a retryable
 error, waiting 500 milliseconds and doubling to a 30 second ceiling. A backend that names its own
 `retry_after` wins whenever its value is larger. The bound is the deadline rather than an attempt
 count, so a slow vendor spends the budget instead of a fixed number of tries.
 
-`--deadline SECONDS` moves that budget for a directly named `--backend`, and for a backend a batch
-dispatches natively. It has no effect on `--no-strategy` and none on `--strategy`, which take their budget
-from the strategy's own `budget.max_duration` or `limits.max_duration_per_doc`. Bound a strategy
-run there rather than on the command line.
+`--deadline SECONDS` also applies to native batch dispatch. It has no effect with `--no-strategy`
+or `--strategy`. A strategy supplies its own deadline in place of the profile's `timeout_s`.
+Its outer limit defaults to 120 seconds per document. The [sequential example](../strategies/README.md#recipes)
+sets top-level `limits: {max_duration_per_doc: 10m}` to share ten minutes across its steps.
+A step's `budget.max_duration` can shorten the time available to it.
 
 `--deadline 0` means fail fast, so a backend that would have to wait refuses instead. On `pymupdf`
 it still prints `succeeded`, because a local library returns before any wait. On `reducto` with no

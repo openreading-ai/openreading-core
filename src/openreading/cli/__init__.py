@@ -512,21 +512,16 @@ Single-document flags:
                       reads). Off by default (payload bloat); no effect on a
                       direct backend run; in batch mode it applies per item
                       (DECISIONS D-v4-14).
-  --deadline SECONDS  absolute wall-clock budget for a directly-named
-                      (`--backend`) backend. Default 120s
-                      (`openreading.credentials.DEFAULT_DEADLINE_MS`): enough
-                      for a synchronous single-page backend, sometimes too
-                      short for a hosted async backend's ordinary workload
-                      (e.g. Textract on a large document) -- raise it rather
-                      than re-running into the same wall. No effect on
-                      `--strategy` / `--no-strategy`, which manage their own
-                      per-node budget. `0` or negative means fail fast: do not
-                      wait at all.
-                      An endpoint profile defaults to 300s per chat call.
-                      A local CLI profile defaults to 300s per document.
-                      An explicit deadline covers all selected pages.
+  --deadline SECONDS  set a document budget for a directly named backend.
+                      Built-ins default to 120s. Endpoint profiles default
+                      to 300s per chat call. Installed CLI profiles default
+                      to 300s per document. An explicit deadline covers all
+                      selected pages. Zero or less means fail fast.
                       An endpoint can return completed pages as partial.
                       A CLI timeout ends that document's session.
+                      Neither --strategy nor --no-strategy uses this flag.
+                      Strategies default to 120s per document. To change
+                      the outer limit, set limits.max_duration_per_doc.
 
 Single-document exits: 0 printed; 2 selector misuse, unknown backend/strategy,
 unresolvable source; 3 cannot run (missing credentials -- the message names the
@@ -583,8 +578,8 @@ Batch flags (in addition to the single-document ones):
   --save-dir DIR      also write each succeeded item's response to
                       `DIR/<relpath>.json`.
 
-A directory includes its subfolders. Each file gets its own result and
-each installed CLI read uses a separate session. A failed item carries
+A directory includes its subfolders. Each selected file can start a
+billable CLI session. A reader's refusal produces a failed item with
 `items[].error`. Inspect `items[].response.status` for partial answers.
 A failure in one file leaves other files eligible for processing.
 
@@ -1012,7 +1007,11 @@ One schema applies to every input in a folder.
 
 Give each model its own profile and switch with `--backend NAME`.
 The optional `reasoning_effort` passes an effort level to the program.
-The optional `timeout_s` defaults to 300 seconds per document.
+Outside strategies, `timeout_s` defaults to 300 seconds per document.
+A strategy shares 120 seconds per document by default. To give a
+sequential strategy ten minutes, set this at the top level of the file.
+
+    limits: {max_duration_per_doc: 10m}
 For chains and strategies, pass `--config PATH` or export
 `OPENREADING_CONFIG`. HTTP also requires `allow_http: true` per profile.
 

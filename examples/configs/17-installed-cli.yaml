@@ -23,7 +23,8 @@ providers:
     kind: local-cli
     tool: claude-code
     model: claude-opus-5-5
-    # Uncomment either setting to override the CLI effort or the 300 second document timeout.
+    # Direct reads default to 300 seconds per document. A strategy uses its own budget.
+    # Uncomment either setting to change the effort or direct read timeout.
     # reasoning_effort: high
     # timeout_s: 600
 

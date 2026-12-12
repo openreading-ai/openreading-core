@@ -48,7 +48,9 @@ launch `codex` and `claude`, respectively. Choose a model ID or alias that the i
 Model names must be printable, with no leading hyphen or surrounding whitespace.
 The program manages its own sign-in, tools, permissions and model service. A read can incur charges.
 An omitted `reasoning_effort` leaves the program's effort setting alone.
-The optional `timeout_s` applies per document and accepts 1 through 86400 seconds, default 300.
+Outside strategies, `timeout_s` defaults to 300 seconds per document and accepts 1 through 86400.
+A strategy supplies its own deadline. Its outer limit defaults to 120 seconds per document.
+Set top-level `limits: {max_duration_per_doc: 10m}` to give a sequential strategy more time.
 
 Direct selection names the profile with `--backend` or Python's `backend=`.
 For chains and strategies, provide `--config`, Python's `config=` or an exported `OPENREADING_CONFIG`.

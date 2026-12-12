@@ -287,7 +287,8 @@ uses the same schema for all selected files. Each file gets a separate session u
 OpenReading passes each file separately, so information from one document does not carry into the next request.
 Keep the default `--jobs 1` for serial reads. Increasing concurrency starts more sessions at once.
 
-Use a quoted glob to avoid processing answer keys or configuration files alongside the documents.
+A folder containing a PDF, a text file and a JSON record can start three billable sessions.
+Use a quoted glob such as `'examples/bank/*.pdf'` to avoid reading answer keys alongside documents.
 A reader can spend credits on every attempt. Inspect each `items[].error` and `items[].response.status`
 before retrying a failed subset. Files saved with `--save-dir` retain relative paths.
 
@@ -298,6 +299,7 @@ each item reports `"transport": "native"`. `--deadline SECONDS` overrides its on
 **Read the scope preflight before a hosted run.** More than 10 live items on a directly named
 hosted backend print a `[preflight]` line on stderr first, and never a prompt. It names how many
 calls are about to leave your machine, to which backend, on whose key.
+Installed CLI profiles receive no hosted call-count notice, even when their programs use remote services.
 
 `c16/` is any folder of sixteen documents.
 
@@ -372,7 +374,7 @@ pydoc openreading.batch`. If this table and that text disagree, the text is righ
 |---|---|---|
 | `M2` envelope by input form, not count | An envelope type that flips with how many files a folder holds | `batch.sources.looks_batch` |
 | `M1` sorted, recursive, deterministic expansion | Two runs of one folder that pair differently | `batch.sources.resolve_intake` |
-| `M3` unsupported format is a skip with a reason | A file the chosen backend cannot read crashing the run, or vanishing silently | `batch.sources.resolve_intake` |
+| `M3` every selected file is offered to the reader | Silent omissions based on file extensions. A refusal becomes a failed item with a reason. | `batch.sources.resolve_intake`, `batch.runner` |
 | `M4` item and jobs ceilings refuse before reading | A home directory, an accidental hosted spend, or a corpus whose responses exhaust memory | `batch.sources`, `batch.runner.bound_jobs` |
 | `M6` per-item isolation | One bad file taking the corpus down | `batch.runner` |
 | `M7` per-item routing, no batch-level cache | A cached decision widening the caller's list | `batch.runner`, `openreading.api` |

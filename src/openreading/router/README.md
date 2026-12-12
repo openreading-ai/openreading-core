@@ -167,11 +167,10 @@ chain did not already contain, so it reorders a restriction rather than widening
 
 ## Not built yet
 
-- Server-side `deadline_ms` does not exist, so `/v1/parse` and `/v1/jobs` cannot raise the 120 s
-  budget (`openreading.server`, "Timeouts").
+- HTTP callers cannot pass a per-request `deadline_ms`. An operator can set a CLI profile's
+  `timeout_s` for direct reads or `limits.max_duration_per_doc` for strategies.
+  See [HTTP time budgets](../server/README.md#load-and-time-budgets).
 - Webhook wait mode has no push path and degrades to polling (`openreading.router.driver`).
-- `MISSING` stays `-` for `anthropic-claude` and `aws-textract` when unconfigured ([Not built
-  yet](../adapters/README.md#not-built-yet)).
 
 ## See also
 

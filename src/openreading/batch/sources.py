@@ -5,8 +5,9 @@ files, directories, globs, http(s) URLs — into an ordered list of `ResolvedSou
 - M1 deterministic expansion: arg order preserved; a directory expands recursively, files sorted
   by relative path (bytewise); hidden (dot-prefixed) files/dirs skipped; symlinks not followed.
 - M2 `looks_batch`: a directory / glob / >=2 args ⇒ batch envelope; a single file/URL ⇒ single.
-- M3 honest format filter: each file's extension-derived format is checked against a caller-
-  supplied supported-format set → unsupported_format / unknown_format / kept. Nothing is dropped.
+- M3 records the extension for each source and leaves format acceptance to the reader.
+  Filtering by extension could silently exclude a file the installed reader can open.
+  A refusal becomes a failed item in `openreading.batch.runner`.
 - M4 size guard: expansion beyond `max_items` is a hard, early error (before any bytes are read).
 - M5 mixed sources: files, dirs, globs, and URLs may be mixed; URLs pass through (not read).
 

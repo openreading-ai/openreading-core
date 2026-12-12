@@ -119,11 +119,11 @@ table and that output disagree, the output is right and the table needs fixing.
 
 ### What each backend reads
 
-The first table gives the formats each backend reads. Every backend declares them in
-`capabilities.input_formats` of its descriptor. When a request names the file's MIME type, the
-router drops a backend whose list does not contain that format, with the drop code
-`unsupported_format`. A batch run skips such a file with the same reason. A format marked
-`(rasterized)` means the backend turns each page into an image before it reads it.
+The table summarizes each backend's declared formats. A format marked `(rasterized)` means the reader
+turns each page into an image before reading it. Batch intake offers each selected file to the reader.
+A refusal produces a failed item with the reader's reason, such as `unsupported_format`.
+An installed CLI can start a billable session for each file, including text and JSON alongside the PDFs.
+Use a quoted glob such as `'examples/bank/*.pdf'` to select the intended inputs.
 
 Source: `Capabilities.input_formats` in `src/openreading/types/descriptor.py`, read
 through `make_adapter(id).descriptor.capabilities.input_formats`. Live truth: `uv run python -c
@@ -427,8 +427,11 @@ Use a full ID when the version matters. An alias can resolve differently after a
 | Optional setting | Effect |
 |---|---|
 | `reasoning_effort: high` | Passes the effort to the selected program. Omit it to use that program's default. |
-| `timeout_s: 600` | Gives one document up to 600 seconds. The default is 300 seconds and the range is 1–86400. |
+| `timeout_s: 600` | Outside strategies, allows 600 seconds per document. The default is 300 seconds and the range is 1–86400. |
 | `allow_http: true` | Makes the profile available to [the HTTP server](../server/README.md#serve-an-installed-cli-profile) when explicitly configured. The default is off. |
+
+A [strategy](../strategies/README.md#recipes) supplies its own deadline. It has 120 seconds per document by default.
+For a ten-minute sequential strategy, set `limits: {max_duration_per_doc: 10m}` alongside `providers` and `strategies`.
 
 #### Check and run a profile
 
@@ -448,7 +451,7 @@ uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf --backend cla
 
 Use an explicit `--config PATH` or export `OPENREADING_CONFIG` when a default chain or strategy selects an installed program.
 Discovery alone lets you list the profiles and directly name a reader for a document.
-See [routing and keys](../router/README.md#configured-is-not-reachable) for the difference between selecting and authorizing a backend.
+See [routing and keys](../router/README.md#recipes) for the difference between selecting and authorizing a backend.
 
 #### Request the fields you need
 
@@ -498,7 +501,7 @@ For a folder, see the [batch example](../../../examples/README.md#read-a-mixed-f
 | `auth_rejected` | Check the installed program's sign-in under that account before trying the document again. |
 | `permission_denied` | Inspect the CLI's tool permissions and sandbox. The read cannot pause for approval. |
 | `model_error` or `rate_limited` | Check model access or wait for the provider's usage limit to reset. |
-| `timeout` | Check `timeout_s` or set a deadline for one direct read with `--deadline`. |
+| `timeout` | For direct reads, adjust `timeout_s` or `--deadline`. For strategies, check `limits.max_duration_per_doc` (default 120 seconds) and any shorter step budget. |
 | `cli_failed` or `backend_validation` | Check the program version and output format. Check `status.state` for partial extraction results. |
 
 The [bundled recipes](local_cli/recipes.yaml) supply command arguments. To register another program,
@@ -586,11 +589,6 @@ example, `OPENREADING_REDUCTO_API_KEY` beats `REDUCTO_API_KEY`. Source: `credent
   at the vendor rather than before the call. Reproduce it with
   `grep -rn max_pages_per_request src/openreading/router src/openreading/batch`, which prints
   nothing.
-- `framework_loader` is one of the four backend types the schemas allow, and no adapter declares
-  it. A wrapper around a framework's document loaders would be the first. Reproduce it with
-  `uv run openreading backends`, which prints only `hosted_api`, `oss_library` and
-  `self_hosted_model`.
-
 ## Maintenance
 
 This section is the bookkeeping a backend owes this page, and it is not the work of building one.

@@ -5,6 +5,8 @@ A provider profile names a backend under `providers` for use by any strategy lea
 For `kind: local-cli`, specify the installed `tool` and its `model` in that profile.
 Optional settings include `reasoning_effort`, `timeout_s` and the server's `allow_http` switch.
 Supply the configuration explicitly when a strategy invokes an installed CLI profile.
+Strategies supply a deadline in place of the profile's `timeout_s`. The outer limit defaults to
+120 seconds per document. See §6.4 for `limits.max_duration_per_doc` and §6.1 for parallel calls.
 
 A **strategy** is a named recipe for which backends run — in what order or in parallel — and
 when to move on. The file draws rails (eligible actions, thresholds, budgets); any executor — the

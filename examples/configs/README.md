@@ -90,7 +90,7 @@ See the [HTTP server guide](../../src/openreading/server/README.md) for installa
 ## Install the backends you choose
 
 Configuration selects backends. It does not install their packages, executables, model assets, or credentials for you.
-Follow the [local setup walkthrough](../../src/openreading/adapters/README.md#local-setup-walkthrough) for PyMuPDF and Tesseract.
+Follow the [local setup walkthrough](../../src/openreading/adapters/README.md#local-setup) for PyMuPDF and Tesseract.
 Use the [backend catalog](../../src/openreading/adapters/README.md) for hosted extras, variables, and setup links.
 Each backend reads the formats its descriptor claims. A configured name does not expand those capabilities.
 
