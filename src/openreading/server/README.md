@@ -632,7 +632,8 @@ The server operator sets time budgets in the deployment file.
 | Strategy | 120 seconds per document | Set top-level `limits: {max_duration_per_doc: 10m}` to allow ten minutes. |
 
 A [sequential strategy](../strategies/README.md#recipes) gives each reader its remaining time,
-which overrides the profile timeout. A shorter step budget can still stop the read earlier.
+which overrides the profile timeout. Set a shorter budget on the strategy or a nested `steps` block.
+A budget directly on a `backend` step passes validation but has no effect.
 Apply caller rate limits and spending controls separately.
 
 ## Reference

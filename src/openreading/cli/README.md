@@ -368,7 +368,8 @@ count, so a slow vendor spends the budget instead of a fixed number of tries.
 or `--strategy`. A strategy supplies its own deadline in place of the profile's `timeout_s`.
 Its outer limit defaults to 120 seconds per document. The [sequential example](../strategies/README.md#recipes)
 sets top-level `limits: {max_duration_per_doc: 10m}` to share ten minutes across its steps.
-A step's `budget.max_duration` can shorten the time available to it.
+For a shorter limit, set `max_time` on a Plain strategy or `budget.max_duration` on a strategy or nested `steps` block.
+A budget on a step that names a `backend` passes validation but has no effect.
 
 `--deadline 0` means fail fast, so a backend that would have to wait refuses instead. On `pymupdf`
 it still prints `succeeded`, because a local library returns before any wait. On `reducto` with no

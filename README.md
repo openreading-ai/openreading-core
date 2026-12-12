@@ -457,15 +457,16 @@ never reaches a socket.
 
 ## Python and HTTP
 
-From Python or over HTTP you get the same shapes that the command line prints. PyMuPDF writes two
-advisory lines to stdout as well, one before the first result line and one before the last.
+Python and HTTP return the same response structure as the command line.
+Run the [route example](#compare-route-strategy) first to create `route-example.yaml` in the repository root.
+The Python example loads that file explicitly so your project defaults cannot change the printed plan.
 
 ```python
 import openreading
 doc = "examples/john_smith_1000_2026_01.pdf"
 resp = openreading.run(doc, backend="pymupdf")                    # dict
 print(resp["status"]["state"], resp["backend"]["id"])            # succeeded pymupdf
-plan = openreading.route(doc)                                    # ./openreading.yaml
+plan = openreading.route(doc, config="route-example.yaml")
 print(plan.eligible_ids)                                         # ['pymupdf', 'tesseract']
 delta = openreading.compare([resp, openreading.run(doc, backend="tesseract")])
 print(delta["headline"]["verdict"])                              # equivalent

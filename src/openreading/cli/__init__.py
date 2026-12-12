@@ -1474,7 +1474,7 @@ point resolved to something other than its configured choice, `downgraded=`;
 dropped backends by stage and code). A file that is a comparison report
 (`subjects` + `fields` + `findings`) renders as the compare table instead. No
 orchestration block: exit 3. A batch-result renders each item's orchestration
-and names skipped, failed or directly parsed items too. If no item carries
+and names failed or directly parsed items too. If no item carries
 orchestration, it exits 3. An unreadable or invalid JSON file also exits 3.
 A corpus comparison report is not a supported `explain` input. Re-run
 `compare` over the saved batch-results with `--format table` to render it.
@@ -2028,8 +2028,9 @@ Exit codes
      errors; `replay` with no strategy name anywhere; `help` with an unknown
      topic; `keys` with conflicting import values, an unknown slug, an
      undeclared variable, no terminal and no `--stdin`, or a keychain failure;
-     `setup` with no terminal,
-     without the `[setup]` extra, or with no usable keychain.
+     `setup` without a terminal or the `[setup]` extra. Default setup also
+     requires a usable keychain. With `setup --provider` you can add an
+     installed CLI without a keychain.
   3  cannot run: missing credentials (names the exact vars + signup URL),
      `auth_rejected`, `unsupported_format` on a named single-document parse,
      `unsupported_feature`, an unreadable `--config` / document / `--trace` /

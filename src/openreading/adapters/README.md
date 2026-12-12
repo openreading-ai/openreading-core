@@ -501,8 +501,11 @@ For a folder, see the [batch example](../../../examples/README.md#read-a-mixed-f
 | `auth_rejected` | Check the installed program's sign-in under that account before trying the document again. |
 | `permission_denied` | Inspect the CLI's tool permissions and sandbox. The read cannot pause for approval. |
 | `model_error` or `rate_limited` | Check model access or wait for the provider's usage limit to reset. |
-| `timeout` | For direct reads, adjust `timeout_s` or `--deadline`. For strategies, check `limits.max_duration_per_doc` (default 120 seconds) and any shorter step budget. |
+| `timeout` | For direct reads, adjust `timeout_s` or `--deadline`. For strategies, check `limits.max_duration_per_doc` (default 120 seconds) and budgets on the strategy or nested `steps` blocks. |
 | `cli_failed` or `backend_validation` | Check the program version and output format. Check `status.state` for partial extraction results. |
+
+A budget on a step naming a `backend` passes validation but has no effect.
+To cap one reader within a sequence, put the budget on a [nested `steps` block](../strategies/README.md#recipes) containing that reader.
 
 The [bundled recipes](local_cli/recipes.yaml) supply command arguments. To register another program,
 export `OPENREADING_CLI_RECIPES` with the absolute path to a trusted YAML file. See `python -m pydoc openreading.adapters.local_cli.recipes`

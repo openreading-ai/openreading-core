@@ -569,7 +569,11 @@ The second step can send the file to your model provider and use account credits
 A strategy has 120 seconds per document by default. The top-level `limits` below raises that to ten minutes.
 In a sequential strategy, each step receives the time left after earlier steps.
 The strategy supplies that deadline in place of the CLI profile's `timeout_s`.
-A shorter step budget still applies. Parallel readers each receive a separate 120-second execution budget.
+Parallel readers each receive a separate 120-second execution budget.
+
+To shorten the whole sequence, set `max_time` alongside `try` or `budget.max_duration` alongside `steps`.
+To limit one reader within a longer sequence, wrap it in a nested `steps` block and put the budget on that block.
+A step naming a `backend` directly accepts `budget.max_duration` during validation but ignores it at runtime.
 
 ```yaml
 version: 1
