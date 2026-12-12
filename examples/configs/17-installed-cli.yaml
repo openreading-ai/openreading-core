@@ -2,6 +2,8 @@
 # Use a model ID your CLI accepts. The IDs below are examples, and access varies by account.
 # Install the program you plan to use and sign in before running a document.
 # The program can contact its provider, spend credits and use its configured tools.
+# For a single run without this file, use --backend claude --model claude-opus-5-5
+# or --backend codex --model gpt-5.4 on the parse command.
 #
 # Check the configuration without sending a document from the repository root.
 # openreading strategy validate --config examples/configs/17-installed-cli.yaml
@@ -11,6 +13,9 @@
 #   --config examples/configs/17-installed-cli.yaml --extract
 # openreading parse examples/bank/drawing_mounting_bracket_asme.pdf --backend claude-read \
 #   --config examples/configs/17-installed-cli.yaml --schema drawing_title_block
+# Pass --model to override the saved model for one parse. The output schema stays the same.
+# openreading parse examples/bank/drawing_mounting_bracket_asme.pdf --backend claude-read \
+#   --config examples/configs/17-installed-cli.yaml --model claude-fable-5-2 --schema drawing_title_block
 version: 1
 
 providers:

@@ -181,30 +181,52 @@ includes those supporting files, and unsupported formats become failed items in 
 
 ## Read a mixed folder with an installed CLI
 
-Sign in to Claude Code and check that your account can use the example model.
-Each file starts a separate session that can send data to the provider and incur charges.
-A quoted glob limits this example to the three PDFs and leaves their expected JSON records out.
+Read a quote and a drawing from the same folder without choosing a document type.
+From the repository root, copy only the source PDFs into a fresh folder so the reader never sees the answer keys.
 
 ```bash
-uv run openreading parse 'examples/bank/*.pdf' \
-  --backend claude --model claude-opus-5-5 \
-  --extract --save-dir results > batch.json
-jq '.summary, (.items[] | {file: .source.relpath, state, error})' batch.json
+work="$(mktemp -d)"
+mkdir -p "$work/inbox/drawings"
+cp examples/bank/rfq_ardent_letter_quote.pdf "$work/inbox/quote.pdf"
+cp examples/bank/drawing_mounting_bracket_asme.pdf "$work/inbox/drawings/bracket.pdf"
+echo "$work"
 ```
 
-Replace the glob with a folder path to include subfolders. Keep results outside the input folder to avoid reading them again.
-Use `--backend codex --model gpt-5.4` for the same task with Codex.
-To reuse a saved model, pass `--config examples/configs/17-installed-cli.yaml --backend claude-read`
-from the [installed CLI example](configs/17-installed-cli.yaml) in place of the backend and model flags.
-The [batch guide](../src/openreading/batch/README.md)
-explains per-file failures and the default limit of 200 inputs.
+Sign in to the installed program and choose a model your account can use.
+Each file starts a separate session that can send content to the provider and incur charges.
+Run one of these commands in the same shell. Neither needs a YAML file.
 
-With `--extract`, every input uses the generic schema. For detailed line items, select the RFQ alone
-and request its named schema. The expected part numbers are `55335-053` and `69669-025`.
+```bash
+uv run openreading parse "$work/inbox" \
+  --backend claude --model claude-opus-5-5 \
+  --extract --save-dir "$work/results" > "$work/batch.json"
+```
+
+```bash
+uv run openreading parse "$work/inbox" \
+  --backend codex --model gpt-5.4 \
+  --extract --save-dir "$work/results" > "$work/batch.json"
+```
+
+Inspect the report before consuming any fields. With two successful reads, the results are
+`results/quote.pdf.json` and `results/drawings/bracket.pdf.json` under the directory printed above.
+
+```bash
+jq '.summary, (.items[] | {file: .source.relpath, state, schema: .response.schema_check.schema_ref, error})' "$work/batch.json"
+jq '.typed_fields' "$work/results/quote.pdf.json"
+```
+
+Both extractions use `bank:generic@v1`. To transcribe instead, drop `--extract` and read `.document.markdown` in each response.
+For your own files, replace `"$work/inbox"` with a quoted folder path or a pattern such as `'examples/bank/*.pdf'`.
+Keep results outside the input folder. The [batch guide](../src/openreading/batch/README.md) explains per-file failures and the default limit of 200 inputs.
+
+For detailed line items, this separate read uses the [saved Codex profile](configs/17-installed-cli.yaml).
+`--schema rfq` selects the fields and `--extract` adds instructions. The expected part numbers are `55335-053` and `69669-025`.
 
 ```bash
 uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
-  --config examples/configs/17-installed-cli.yaml --backend codex-read --schema rfq > quote.json
+  --config examples/configs/17-installed-cli.yaml --backend codex-read \
+  --schema rfq --extract "Keep each quantity with its part number" > quote.json
 jq '.typed_fields.line_items.value[] | {part_number, quantities}' quote.json
 ```
 

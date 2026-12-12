@@ -103,7 +103,8 @@ Several paths are easy to miss when reading a single page:
 
 ### Installed command-line readers
 
-A `local-cli` profile runs Codex or Claude Code under the account that started OpenReading.
+An installed CLI runs under the account that started OpenReading. This applies to saved `local-cli` profiles
+and to direct commands such as `openreading parse inbox/ --backend claude --model opus`.
 The program uses its own sign-in, tools, hooks, sandbox and network settings.
 It may send document content to external services or spend credits without an interactive prompt.
 Review the installation and its permissions before giving it documents from an untrusted source.
@@ -118,7 +119,9 @@ OpenReading launches the executable directly and refuses Windows `.cmd` and `.ba
 Check the executable on `PATH` and treat any custom recipe file as executable configuration.
 Only export `OPENREADING_CLI_RECIPES` with an absolute path to a file you trust.
 
-Discovering a project file permits listing its profiles. Name an installed reader explicitly or select
+Discovering a project file permits listing its profiles. A model override retains the selected profile's other settings.
+For example, `--backend claude-read --model opus` uses the program configured for `claude-read`.
+Name an installed reader explicitly or select
 a trusted configuration for a chain or strategy. For HTTP, opt in per profile with `allow_http: true`.
 [Restrict access to trusted callers](src/openreading/server/README.md#serve-an-installed-cli-profile)
 because their documents run under the server operator's account.

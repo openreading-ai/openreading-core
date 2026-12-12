@@ -3,10 +3,14 @@ credentials from the environment (`.env` / process env), dispatches to a backend
 and prints the one response schema.
 
     openreading parse   <file> --backend reducto        # run one backend
+    openreading parse   inbox/ --backend claude --model opus --extract
     openreading route   <file> --run                    # the resolved chain (+ execute it)
     openreading backends                                # which backends are configured, and why not
     openreading backends --check docling                # ...and is it actually answering? (probes)
     openreading benchmark list                          # public corpora and their terms lanes
+
+For a direct `parse`, `--model` selects the installed CLI's model for the whole invocation.
+The separate `--extract` option requests structured fields on any backend that supports schema extraction.
 
 Credentials never travel on the CLI: they are read from the environment by the broker
 (OPENREADING_<SLUG>_<KEY> or the service-native var, e.g. REDUCTO_API_KEY). A `.env` in the
@@ -2076,7 +2080,8 @@ More: openreading help mcp""",
     "parse": """\
 Examples:
   openreading parse examples/ --backend pymupdf > all.json   # a whole folder
-  openreading parse inbox/ --backend claude --model opus --save-dir out/
+  openreading parse in/ --backend claude --model opus --extract --save-dir out
+  openreading parse file.pdf --backend codex --model gpt-5.4
   openreading parse 'scans/**/*.png' --backend tesseract     # a glob, quoted
   openreading parse examples/john_smith_1000_2026_01.pdf --backend pymupdf
   openreading parse doc.pdf --backend google-gemini --schema fields.json
@@ -2791,8 +2796,9 @@ def build_parser() -> argparse.ArgumentParser:
     choose.add_argument(
         "--model",
         metavar="ID",
-        help="choose a model for every input in this run with --backend claude, "
-        "--backend codex or a saved CLI profile. Leaves YAML unchanged",
+        help="required with --backend claude or codex without a profile of that name. "
+        "Optional on a saved installed CLI profile. Overrides its model for this run only. "
+        "Other backends, --strategy and --no-strategy reject this option",
     )
     ask = parse.add_argument_group("what to ask the backend for")
     ask.add_argument(
@@ -2816,16 +2822,16 @@ def build_parser() -> argparse.ArgumentParser:
         const="",
         default=None,
         metavar="INSTRUCTIONS",
-        help="request schema-driven field extraction. Without --schema it extracts the bank's "
-        "generic schema (`openreading schema show generic`). A named backend that cannot do it "
-        "refuses the run and exits 3 (unsupported_feature, nothing on stdout) rather than "
-        "silently dropping the ask. Takes an optional value, so name FILE before it",
+        help="request typed_fields from a backend that supports schema extraction. "
+        "Uses the generic schema unless you pass --schema. Put FILE first because "
+        "--extract accepts optional instructions. An unsupported single-file request "
+        "to a named backend exits 3. For a batch, check each item's state and error",
     )
     ask.add_argument(
         "--schema",
         default=None,
         metavar="NAME|FILE",
-        help="extract the fields a schema describes. NAME is a bank schema such as "
+        help="request specific fields even without --extract. NAME is a bank schema such as "
         "bank_statement, or bank_statement@v1 to pin a version (`openreading schema list`). "
         "FILE is a JSON Schema in JSON or YAML, and a value with a path separator or ending in "
         ".json, .yaml or .yml is a file, so write ./myschema for one with no extension. The "

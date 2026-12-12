@@ -205,10 +205,16 @@ is not one it reads.
 
 ### Run an installed CLI on a file or folder
 
-For one run, pass `--backend claude --model opus` or `--backend codex --model gpt-5.4` to `parse`.
+For one run without YAML, pass `--backend claude --model opus` or `--backend codex --model gpt-5.4` to `parse`.
 The [folder example](../../../examples/README.md#read-a-mixed-folder-with-an-installed-cli) saves one response per successful file.
-Use `uv run openreading setup --provider` to save a model under a backend name for repeated runs.
-Adding `--model ID` to a saved CLI profile changes the model for this run only.
+
+| Your choice | How `parse` handles `--model` |
+|---|---|
+| `claude` or `codex` without a saved profile of that name | Requires an ID or alias your CLI accepts. Omitting it exits 2. |
+| Saved `local-cli` profile such as `claude-read` | Uses its configured model unless you override it for this invocation. |
+| Other backends, including `anthropic-claude`, or either strategy selector | Rejects the flag with exit 2. |
+
+Use `uv run openreading setup --provider` to [save a profile](../../../examples/configs/README.md#choose-an-installed-cli-and-model) for repeated runs.
 The [installed CLI guide](../adapters/README.md#installed-cli) explains sign-in, permissions and usage charges.
 These commands use the [example configuration](../../../examples/configs/17-installed-cli.yaml) from the repository root.
 Choose one command after confirming its model is available to your account.
@@ -222,7 +228,9 @@ uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
 ```
 
 Read `.document.markdown` in the transcription and `.typed_fields.line_items.value` in the extraction.
-Without `--schema`, `--extract` requests generic fields. See [batch runs](../batch/README.md#recipes) for folders.
+The RFQ schema works on its own. Here `--extract` adds instructions for that schema.
+Without `--schema`, `--extract` requests generic fields from any reader that supports schema extraction.
+Put the file or folder first so the parser never treats its name as instructions.
 
 ### More shell recipes
 

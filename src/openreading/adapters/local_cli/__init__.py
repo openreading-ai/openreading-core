@@ -1,7 +1,9 @@
 """Read a document through an installed CLI selected by an OpenReading profile.
 
 A backend is a reader that accepts the request described in openreading.types.
-Use openreading setup --provider to select Codex or Claude Code and its model.
+For one run, use `parse --backend claude --model opus` or
+`parse --backend codex --model gpt-5.4`. The CLI builds the profile in memory.
+Use `openreading setup --provider` to save a program and model for reuse.
 Each request gives the CLI a private copy, the task and any requested schema.
 The CLI chooses how to inspect the file and resolve changes across pages.
 A batch keeps one response per input. The CLI may contact its model service.

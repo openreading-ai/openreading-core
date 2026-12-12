@@ -53,6 +53,9 @@ A strategy supplies its own deadline. Its outer limit defaults to 120 seconds pe
 Set top-level `limits: {max_duration_per_doc: 10m}` to give a sequential strategy more time.
 
 Direct selection names the profile with `--backend` or Python's `backend=`.
+For example, `parse --backend claude-read --model opus` overrides the installed reader's model for one run.
+The file keeps its original values. Without a saved profile, `parse` accepts `--backend claude` or
+`--backend codex` with an explicit `--model ID` and builds a temporary profile in memory.
 For chains and strategies, provide `--config`, Python's `config=` or an exported `OPENREADING_CONFIG`.
 The HTTP server requires an explicit deployment file and `allow_http: true` for each CLI profile.
 A CLI profile cannot set command arguments or an executable path. A trusted operator can register a

@@ -1,7 +1,8 @@
 # Commented `openreading.yaml` examples
 
 Choose a complete configuration and check its destination before running it on your documents.
-For an installed Codex or Claude Code CLI, start with [example 17](#choose-an-installed-cli-and-model).
+For installed Codex or Claude Code, [example 17](#choose-an-installed-cli-and-model) saves model choices under names.
+For a run without YAML, see the [mixed folder example](../README.md#read-a-mixed-folder-with-an-installed-cli).
 
 A backend is one document parser. A strategy is a named recipe for selecting and combining backends.
 A gate is a result check that decides whether another attempt is needed.
@@ -49,14 +50,20 @@ Use a model your account can access. Each row below selects a profile from the e
 | `claude-read` | `claude` | `claude-opus-5-5` |
 | `claude-fable` | `claude` | `claude-fable-5-2` |
 
-To change models for a task, select another profile and keep the same input and schema.
-This command uses your Claude Code sign-in and can consume credits without an interactive prompt.
+The profile supplies the model when you omit `--model`. For a single run, you can override the model
+while keeping the profile's other settings. Choose one command below. Each uses your Claude Code sign-in and may consume credits.
 
 ```bash
 uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
-  --config examples/configs/17-installed-cli.yaml --backend claude-fable --schema rfq
+  --config examples/configs/17-installed-cli.yaml --backend claude-read --schema rfq
+
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend claude-read \
+  --model claude-fable-5-2 --schema rfq
 ```
 
+Both commands request the RFQ schema. The second uses Fable once and leaves `claude-read` set to Opus.
+For repeated Fable reads, choose `--backend claude-fable` in this configuration and omit `--model`.
 The example keeps PyMuPDF as the default backend. Each CLI profile needs its own explicit selection here.
 For setup and sign-in checks, see [Installed CLI](../../src/openreading/adapters/README.md#installed-cli).
 

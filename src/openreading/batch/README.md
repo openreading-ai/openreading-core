@@ -282,7 +282,8 @@ A URL passes through to its item as `document.url`, with no `sha256` at intake. 
 symlinks inside a directory are skipped.
 
 **Run an installed CLI on a folder.** The [mixed folder example](../../../examples/README.md#read-a-mixed-folder-with-an-installed-cli)
-uses the same schema for all selected files. Each file gets a separate session using the program's account.
+uses `--model` once for the whole run. Each file gets a separate session using the program's account.
+`--extract` requests the same generic fields for each input. Use `--schema rfq` to select one specific schema for the batch.
 OpenReading passes each file separately, so information from one document does not carry into the next request.
 Keep the default `--jobs 1` for serial reads. Increasing concurrency starts more sessions at once.
 

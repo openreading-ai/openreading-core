@@ -87,9 +87,24 @@ it whenever a guide asks for `sample.pdf`:
 
 Installed Codex and Claude Code CLIs
 ===================================
-Run `openreading setup --provider` to pair an installed program with a model under a backend name.
+On the command line, `parse` accepts an installed program and a model without a saved profile.
+Each file can use the program's sign-in, configured tools and credits. Choose one authorized command.
+
+    openreading parse inbox/ --backend claude --model claude-opus-5-5 --extract --save-dir out/ > batch.json
+    openreading parse invoice.pdf --backend codex --model gpt-5.4
+
+The first command requests generic fields for each input. The second requests a transcription.
+Use `--model` for these shortcuts or to override a saved installed CLI profile for one run.
+Other backends, `--strategy` and `--no-strategy` reject the flag. A shortcut creates no persistent backend ID.
+
+On any backend that supports schema extraction, `--extract` requests `typed_fields` using the generic schema.
+Pass `--schema rfq` alone for specific fields. Adding `--extract "Keep quantities with each part"` to
+that command supplies instructions while retaining the RFQ schema. Check `schema_check.schema_ref` per response.
+
+For Python, use a profile in `config=` and pass the profile name as `backend=`.
+The `--model` option belongs to `parse`. In Python, set `model` in the profile.
+Run `openreading setup --provider` to save one or supply a configuration mapping directly.
 Use `codex` or `claude-code` for the YAML `tool`. The executable names are `codex` and `claude`.
-Choose the profile name as `backend`. The program decides how to inspect each supplied document.
 The following example starts a real Claude Code session using the repository's sample configuration.
 
     import openreading
@@ -137,7 +152,11 @@ Only an optional-but-unavailable channel is a returned envelope + `warnings[]` e
                            extraction_schema={"json_schema": {"type": "object", "properties": {
                                "total": {"type": "string"}, "date": {"type": "string"}}}})
     fields = resp.get("typed_fields")   # {name: {value, type?, confidence?, citations?}}
-    # CLI: openreading parse invoice.pdf --backend reducto --extract "total, invoice date, vendor"
+
+    # Pass instructions alone to use the generic schema on an extraction-capable backend.
+    resp = openreading.run("invoice.pdf", backend="reducto",
+                           extraction_schema={"instructions": "total, invoice date, vendor"})
+    # CLI equivalent: openreading parse invoice.pdf --backend reducto --extract "total, invoice date, vendor"
 
     # A schema kept in a file, JSON or YAML, loads checked and ready for the same field:
     schema = openreading.load_schema("fields.yaml")   # -> dict; ValueError on a bad file

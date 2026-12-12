@@ -467,16 +467,22 @@ Keep the output directory and batch JSON outside the folder you read.
       --extract --save-dir out/ > batch.json
     openreading parse invoice.pdf --backend codex --model gpt-5.4
 
+The folder command extracts general fields from each file. The second
+command asks Codex to transcribe the invoice into Markdown and text.
+Either program can do either task. Use `openreading schema show generic`
+to preview the default fields without sending a document.
+
 Reader and output options:
   --backend SLUG      one built-in ID or configured profile name.
                       Run `openreading backends` to list both kinds.
                       With --model you can also use claude or codex.
                       An unknown name exits 2.
-  --model ID          choose a model for every file in this run.
-                      A saved CLI profile keeps its other settings.
-                      The command leaves the YAML file unchanged.
-                      Strategies and other backend types reject this
-                      option with exit 2.
+  --model ID          required for claude or codex without a saved
+                      profile of that name. For a saved installed CLI
+                      profile, this overrides only the model for this
+                      run. Every file uses the same choice. The YAML
+                      stays unchanged. Other backends, --strategy and
+                      --no-strategy reject this option with exit 2.
   --strategy NAME     a strategy or preset; the response then carries an
                       `orchestration` block. An unknown name is exit 2
                       (`unknown_strategy`, DECISIONS D-v3-2).
@@ -488,21 +494,21 @@ Reader and output options:
   --operation OP      backend sub-operation (e.g. `AnalyzeLending`,
                       `prebuilt-invoice`).
   --pages N [N ...]   1-based page numbers.
-  --extract [TEXT]    schema-driven field extraction (default instructions when
-                      TEXT is omitted). Without `--schema` it extracts the
-                      bank's `generic` schema, and the response reports
-                      `schema_ref: "bank:generic@v1"`. Mistral then bills
-                      annotation, a separate per-page price. A directly-named
-                      backend that cannot do
-                      it raises `unsupported_feature` (exit 3) instead of
-                      silently returning geometry-only output, which would deny
-                      the ask (DECISIONS D13); the router pre-filters such
-                      backends. `--pages` and `--extract` take a variable
-                      number of values, so name FILE before them or close the
-                      flag list with `--`.
-  --schema NAME|FILE  the schema to extract, which fills
-                      `extraction_schema.json_schema`. The values return under
-                      `typed_fields`. NAME is a bank schema such as
+  --extract [TEXT]    request `typed_fields` on any backend that supports
+                      schema extraction. Without --schema, the response
+                      reports `schema_ref: "bank:generic@v1"` under
+                      `schema_check`. TEXT adds instructions to the
+                      selected schema. A document type found during the
+                      read never changes the schema. Mistral bills
+                      annotation at a separate per-page price.
+                      For one file, an unsupported request to a named
+                      backend exits 3 (DECISIONS D13). In a folder run,
+                      check each item's state and error. Put FILE before
+                      --extract and --pages or end the options with --.
+  --schema NAME|FILE  select the fields and request extraction even when
+                      you omit --extract. OpenReading fills the request's
+                      `extraction_schema.json_schema` and returns values
+                      under `typed_fields`. NAME is a bank schema such as
                       `bank_statement`, and `bank_statement@v1` pins a
                       version (`openreading help schema`). FILE is a JSON
                       Schema as JSON or YAML. A value with a path separator,
@@ -516,11 +522,10 @@ Reader and output options:
                       Schema, holds an unquoted YAML date, or carries an
                       unknown `x-read-criticality` label exits 2 before any
                       document is opened, so a typo never costs a hosted call.
-                      Quote a date such as `default: "2024-01-01"`. A backend
-                      that cannot extract refuses as `--extract` does (exit
-                      3). The response carries `schema_check` (read `help
-                      response`), and no backend receives an `x-read-*`
-                      keyword.
+                      Quote a date such as `default: "2024-01-01"`. The same
+                      refusal rules apply as for --extract. See
+                      `help response` for the returned `schema_check`.
+                      No backend receives an `x-read-*` keyword.
   --keep-candidates   retain completed parallel alternatives under
                       `orchestration.candidates[]` (what `compare --from`
                       reads). Off by default (payload bloat); no effect on a
@@ -570,6 +575,12 @@ took what).
     openreading parse invoices/ --backend pymupdf > run.json
     openreading parse invoices/ extra/w2.png --no-strategy
     openreading parse 'scans/**/*.png' --backend tesseract --jobs 4
+    openreading parse inbox/ --backend codex --model gpt-5.4 \
+      --extract --save-dir out/ > batch.json
+
+The Codex command uses the same model and generic schema on each file.
+Each file can start a billable session, including any JSON from earlier
+reads. Save both outputs outside the folder you pass to `parse`.
 
 Batch flags (in addition to the single-document ones):
   --jobs N            concurrent workers. Default 1 (serial: deterministic,
@@ -635,9 +646,14 @@ labels included, so you can send it as `json_schema` over HTTP or copy it into
 a file you edit.
 
     openreading schema list
+    openreading schema show generic
     openreading schema show bank_statement > my_statement.json
     openreading parse statement.pdf --backend anthropic-claude \
       --schema bank_statement
+
+On a reader that supports extraction, `parse --extract` uses the generic
+schema. Use `--schema NAME` alone to request a specific set of fields.
+Combine it with `--extract "Keep printed identifiers"` to add instructions.
 
 NAME means the latest version, and NAME@v1 pins version 1. A shipped version
 never changes, so a pinned name keeps meaning the same fields. `generic` has
@@ -813,6 +829,8 @@ hides the ones that already answered.
                                           (columns abridged for this page)
 
 The table includes profiles from the selected file's `providers` block.
+The claude and codex shortcuts in `parse` create no catalog entries.
+Use a configured name such as `claude-read` with `backends --check`.
 An installed CLI profile can appear before you authorize any reads.
 The offline check looks for the executable. Use the profile name with
 `--check` to check sign-in without sending a document. A live sign-in
@@ -995,6 +1013,9 @@ The `policy.backends` edit keeps the rest of the file as you wrote it,
 comments included. When it cannot change that one block alone, it changes
 nothing and prints the block to add by hand. The file is `--config PATH`,
 else the one other commands read here, else `./openreading.yaml`.
+
+For one read without saving a profile, use `parse` with
+`--backend claude --model opus` or `--backend codex --model gpt-5.4`.
 
 `setup --provider` adds an installed CLI or a model endpoint. A provider
 profile is a named backend in the `providers:` block of `openreading.yaml`.

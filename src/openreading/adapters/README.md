@@ -391,8 +391,9 @@ It can contact a model service and spend credits. Review the [security boundary]
 before processing sensitive or untrusted files.
 
 For a single run, use `parse` with `--backend claude --model opus` or `--backend codex --model gpt-5.4`.
-These shortcuts need no saved profile. If a profile already uses that name, its tool must match the requested program.
-You can also pass `--model ID` with any installed CLI profile to keep its other settings for this run.
+These shortcuts build a temporary profile. They require a model and create no entries in `openreading backends`.
+If the name already belongs to a saved profile, `--model` requires that profile to use the matching tool.
+For example, a profile named `claude` must specify `tool: claude-code` for that override.
 
 #### Set up a reader
 
@@ -425,7 +426,8 @@ providers:
 ```
 
 The [complete example](../../../examples/configs/17-installed-cli.yaml) adds a second Claude Code profile named `claude-fable`.
-Switch models per task with `--backend claude-fable`. The CLI receives the value of `model` as its `--model` argument.
+Switch saved profiles with `--backend claude-fable` or use `--backend claude-read --model claude-fable-5-2` for one run.
+The override keeps the profile's other settings, including its effort and timeout. The file stays unchanged.
 Use a full ID when the version matters. An alias can resolve differently after a program update.
 
 | Optional setting | Effect |
@@ -462,7 +464,8 @@ See [routing and keys](../router/README.md#recipes) for the difference between s
 OpenReading passes one file per session under a neutral filename. For a PDF page selection,
 it copies the selected pages together and includes their original page numbers in the prompt.
 A plain parse asks for Markdown in reading order and derives text from that answer.
-Use `--extract` for general fields or supply a bank name or schema file with `--schema`.
+Any backend that supports schema extraction accepts `--extract` for general fields.
+Supply a bank name or schema file with `--schema` to request specific fields directly.
 Add instructions with `--extract "Keep each part number with its quantity breaks"` alongside `--schema rfq`.
 
 OpenReading includes field descriptions in the prompt and keeps its criticality labels for validation.

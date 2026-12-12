@@ -116,7 +116,10 @@ and the program's settings before adding one to a chain.
 
 ## Recipes
 
-**Select an installed reader.** A directly named profile can come from a discovered project file.
+**Select an installed reader.** For a direct read without YAML, use `parse` with
+`--backend claude --model opus` or `--backend codex --model gpt-5.4`.
+These shortcuts apply to one invocation and leave the default chain unchanged.
+A directly named profile can come from a discovered project file.
 To let a default chain or strategy invoke that program, pass a trusted file with `--config PATH`
 or export `OPENREADING_CONFIG`. A path provided only through a project's `.env` file cannot grant this permission.
 For example, [configuration 17](../../../examples/configs/17-installed-cli.yaml) keeps unnamed requests on PyMuPDF.

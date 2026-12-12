@@ -168,12 +168,39 @@ uv run openreading parse 'examples/bank/*.pdf' --backend codex --model gpt-5.4 \
   --extract --save-dir codex-out > codex-batch.json
 ```
 
-The quoted glob selects only PDFs. Replace it with a folder path to read every file recursively.
+The quoted glob selects only PDFs. Replace it with a [folder path](examples/README.md#read-a-mixed-folder-with-an-installed-cli) to include subfolders.
 `--save-dir` writes one JSON file per successful read. The redirected batch JSON includes failures too.
 Keep both outputs outside the input folder so later runs do not read them again.
 
+### When to pass `--model`
+
+| What you select with `parse` | How to choose the model |
+|---|---|
+| Installed program without a profile | Supply `--backend claude --model claude-opus-5-5` or `--backend codex --model gpt-5.4`. |
+| Saved installed CLI profile | `--backend claude-read` uses the saved model. Add `--model claude-fable-5-2` to change it for this run only. |
+| Other backends, including the hosted `anthropic-claude` API | Omit `--model`. Each backend uses its own settings. |
+| `--strategy` or `--no-strategy` | Omit `--model`. Set the model on each installed CLI profile in YAML. |
+
+### Choose the output
+
+`--extract` asks any backend that supports schema extraction to return structured fields.
+The model choice and the fields you request are independent. Put the input before `--extract` because it accepts optional instructions.
+
+| What you want | What to pass | Where to look in each response |
+|---|---|---|
+| Transcription with Claude Code or Codex | Omit both `--extract` and `--schema` | `document.markdown` and `document.text` |
+| General fields from unfamiliar documents | `--extract` | `typed_fields`, including `document_type.value` when available |
+| General fields with instructions | `--extract "Keep printed part numbers exactly as written"` | The same generic fields |
+| Fields you specify | `--schema rfq` or `--schema ./fields.yaml` | `typed_fields` and `schema_check` |
+
+OpenReading uses the same [generic schema](src/openreading/schema_bank/generic.v1.yaml) for every input when you pass `--extract` alone.
+The reader can identify the document type without changing the schema. Preview the fields offline with `uv run openreading schema show generic`.
+Use `--schema rfq --extract "Keep each quantity with its part number"` to add instructions to a specific schema.
+
+### Save a model for repeated use
+
 To save a model, run `uv run openreading setup --provider` in a terminal with the `[setup]` extra.
-Use the saved name with `--backend` and add `--model ID` to override its model for one run.
+Use the profile name with `--backend`. The [profile examples](examples/configs/README.md#choose-an-installed-cli-and-model) show how to override it.
 
 To try the [example configuration](examples/configs/17-installed-cli.yaml) without editing your own file,
 check the example model IDs against your account. Validate the file without sending a document.
@@ -193,18 +220,8 @@ uv run openreading parse examples/bank/drawing_mounting_bracket_asme.pdf \
   --config examples/configs/17-installed-cli.yaml --backend claude-read --schema drawing_title_block
 ```
 
-| What you want | What to pass | Where to look |
-|---|---|---|
-| Transcription in reading order | `parse` with a backend alone | `document.markdown` and `document.text` |
-| General fields from unfamiliar documents | `--extract` | `typed_fields`, including `document_type` when available |
-| Fields you specify | `--schema rfq` or `--schema ./fields.yaml` | `typed_fields` and `schema_check` |
-
-The CLI decides how to inspect each file. OpenReading supplies the requested schema and checks the returned fields.
-Generic extraction uses the same [generic schema](src/openreading/schema_bank/generic.v1.yaml) for each document.
-It does not switch to a specialized schema when the reader identifies a document type.
-
-See [installed CLI profiles](src/openreading/adapters/README.md#installed-cli) for model switching, sign-in checks and Python.
-The [folder example](examples/README.md#read-a-mixed-folder-with-an-installed-cli) saves one JSON file per successful read.
+The installed CLI decides how to inspect each file. OpenReading checks the returned fields against the requested schema.
+See [installed CLI profiles](src/openreading/adapters/README.md#installed-cli) for sign-in checks and Python examples.
 
 ## Your first parse
 
@@ -598,6 +615,7 @@ command.
 | what the shipped example documents contain and where they came from | [`examples/README.md`](examples/README.md) |
 | complete, generously commented `openreading.yaml` files, from simple defaults to composed strategies | [Configuration examples](examples/configs/README.md) |
 | read files with Codex or Claude Code and change models per task | [Quickstart](#codex-and-claude-code), [example YAML](examples/configs/17-installed-cli.yaml), [installed CLI reference](src/openreading/adapters/README.md#installed-cli) |
+| choose transcription, generic fields or a specific schema | [Output options](#choose-the-output), [mixed folder example](examples/README.md#read-a-mixed-folder-with-an-installed-cli) |
 | connect an endpoint or find a backend's credential source | [Provider profiles](src/openreading/adapters/README.md#provider-profiles), `openreading help setup`, and `openreading help keys` |
 | install local engines, enable OCR, and distinguish Docling Slim from Docling Serve | `uv run openreading help local-ocr`, then [local setup walkthrough](src/openreading/adapters/README.md#local-setup) |
 | each backend's variables, runtime location, and env-var precedence rules | [`src/openreading/adapters/README.md`](src/openreading/adapters/README.md), then `uv run python -m pydoc openreading.credentials` |

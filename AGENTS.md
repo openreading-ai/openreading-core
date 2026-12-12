@@ -14,30 +14,41 @@ methods.
 ## Reading with Codex or Claude Code
 
 A backend reads one document. An installed CLI profile pairs a local program with a model under a backend name.
-For a single run, use `openreading parse inbox/ --backend claude --model opus --extract --save-dir out/`.
-Use `--backend codex --model ID` for Codex. Neither command needs a YAML file.
+For a single run without YAML, choose the installed program and a model the account can access.
+Each command below can spend credits on every file. Run only the selected reader on authorized inputs.
+
+```bash
+openreading parse inbox/ --backend claude --model claude-opus-5-5 --extract --save-dir claude-out > claude-batch.json
+openreading parse inbox/ --backend codex --model gpt-5.4 --extract --save-dir codex-out > codex-batch.json
+```
+
 For saved profiles, see [the complete example](examples/configs/17-installed-cli.yaml) and the [adapter guide](src/openreading/adapters/README.md#installed-cli).
 
+- Only `parse` accepts `--model`. It is required for the two shortcuts above and optional for a saved `local-cli` profile.
+  It overrides the saved model for this invocation only. Omit it for other backends, `--strategy` and `--no-strategy`.
 - Use the profile name with `--backend`, such as `codex-read` or `claude-read`. The corresponding
   `tool` values are `codex` and `claude-code`. The Claude Code executable is `claude`.
-  The hosted `anthropic-claude` adapter has its own credentials.
-- Use `openreading backends` for offline discovery and `backends --check NAME` to check sign-in.
+  Python, HTTP and strategies use configured profiles. The hosted `anthropic-claude` adapter has its own credentials.
+- Use `openreading backends` for offline discovery and `backends --check NAME` for a saved profile's sign-in.
+  The shortcuts above leave no saved entry for `backends` to list or check.
   Select a file with `OPENREADING_CONFIG` for these commands. The `backends` command has no `--config` flag.
   For example, `OPENREADING_CONFIG=examples/configs/17-installed-cli.yaml uv run openreading backends --check codex-read`
   checks the installed program's sign-in without testing model access.
-- With a discovered project file, a read can use an installed CLI only when you name the profile directly.
+- To use an installed CLI profile from a discovered project file, name that profile directly.
   For strategies or default chains, pass a trusted file with `--config` or export `OPENREADING_CONFIG`.
   HTTP also requires `allow_http: true` on the profile. Keep that opt-in in the operator's deployment file.
-- Use `--extract` for a mixed folder or `--schema drawing_title_block` for a known field set.
-  Omitting both asks for transcription. Each file gets its own session and result.
-  Check `status.state`, `warnings` and `schema_check` for each response. Schema validity cannot establish factual accuracy.
+- Put the input before `--extract` because that option accepts an optional instruction string.
+  On extraction-capable backends, `--extract` uses the generic schema unless you pass `--schema`.
+  The same schema applies to every input, even when `document_type` varies. Use `--schema rfq` alone for RFQ fields.
+  Omitting both flags asks the installed CLI for transcription. Read `document.markdown` or `typed_fields` accordingly.
+- Keep both outputs outside the input folder. Inspect `items[].state` and `items[].error` for failed files.
+  Inside each returned response check `status.state`, `warnings` and `schema_check`. Schema validity cannot establish factual accuracy.
 - Direct CLI profiles default to 300 seconds per document. Strategies share 120 seconds per document by default.
   Raise the strategy limit with top-level `limits: {max_duration_per_doc: 10m}`. Check `orchestration.attempts`
   before trusting a successful exit. A timed-out reader can leave an earlier result as the final answer.
 - Treat a live read as use of the operator's account and configured tools. The CLI may send content
   off the machine or spend credits. A temporary working directory does not confine tools.
 - Keep invocation options in `src/openreading/adapters/local_cli/recipes.yaml` and saved model choices in profile YAML.
-  On `parse`, `--model` overrides an installed CLI profile for that run only.
   Use `tests/test_local_cli.py` for offline fixtures. The opt-in live tests use synthetic files and real accounts.
 
 For an authorized test with the sample configuration, check the model ID before the second command.
