@@ -5,6 +5,13 @@ were built end-to-end with it; every rule below is enforced by the conformance k
 (`openreading.testing.conformance`) or a spec test, so a skipped step is a red `make verify`,
 never a silent gap. `make verify` green is the finish line.
 
+Installed readers share one adapter
+-----------------------------------
+Codex and Claude Code profiles use `openreading.adapters.local_cli`. A profile name identifies
+a backend, while `tool` selects a recipe and `model` supplies one argument to the installed program.
+For a model change, edit the profile. For a command change, start with `local_cli/recipes.yaml`
+and the offline programs in `tests/test_local_cli.py`. A new CLI profile needs no built-in registry entry.
+
 The contract in one sentence
 ----------------------------
 An adapter is a static, honest self-description (`AdapterDescriptor`, `protocol_version=2`

@@ -203,6 +203,21 @@ between. `compare out/pymupdf.json out/tesseract.json` now reproduces the report
 
 ## Recipes
 
+**Compare two installed readers on the same fields.** Run these commands from the repository root with
+[example 17](../../../examples/configs/17-installed-cli.yaml) and model IDs available to both accounts.
+Each parse uses the selected program's tools and may incur charges. Comparing the two saved responses runs offline.
+
+```bash
+config=examples/configs/17-installed-cli.yaml
+file=examples/bank/rfq_ardent_letter_quote.pdf
+uv run openreading parse "$file" --config "$config" --backend codex-read --schema rfq > codex.json
+uv run openreading parse "$file" --config "$config" --backend claude-read --schema rfq > claude.json
+uv run openreading compare codex.json claude.json --format table
+```
+
+Check disagreements against [the expected record](../../../examples/bank/rfq_ardent_letter_quote.expected.json).
+Two readers can agree on the same incorrect value.
+
 **Score both subjects against a golden file.**
 ```bash
 uv run python -c "import json; c = json.load(open('src/openreading/evals/sample/loan_page1/case.json')); json.dump(c['expected'], open('golden.json', 'w'))"

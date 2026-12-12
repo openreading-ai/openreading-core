@@ -124,12 +124,13 @@ that may cost something:
 
     kind      I/O                         leaves my infrastructure?  example
     none      none                        —                          the default
-    local     in-process / subprocess     no                         pymupdf, tesseract
+    local     in-process / subprocess     depends on the program     pymupdf, tesseract, CLI sign-in
     endpoint  network, to infra YOU run   no                         docling, qwen-vl
     vendor    network, to a third party   YES                        anthropic-claude
 
-A `local` probe is free and instant; a `vendor` probe may count against a rate limit and a UI
-should say so before firing it. One boolean would throw away the only fact that separates them.
+A `local` probe runs on this machine. For Codex and Claude Code it asks the installed program
+for sign-in status without passing a document. The program controls any network activity.
+A successful check cannot establish model access. A `vendor` probe can count against a rate limit.
 
 Redaction: `detail` is generated text and is treated as hostile. Every report leaves this module
 through `credentials.redact(detail, secret_values(descriptor, credentials))` — the machinery
@@ -164,6 +165,7 @@ Implemented probes:
     pymupdf           local     import fitz + version            in-process, instant
     dxf               local     import ezdxf + version           in-process, instant
     tesseract         local     the runner's own version()       subprocess, the tesseract binary
+    local-cli         local     installed CLI sign-in status     only recipes with status_args
     anthropic-claude  vendor    client.models.list()             documented non-billing endpoint
                                 (GET /v1/models)                 on the SDK already depended on
 

@@ -1,10 +1,9 @@
 """Read and validate the one `openreading.yaml` configuration file.
 
-A policy is the default backend list, in the order you want them tried. A
-backend is one parser, either a local library or a hosted API. `openreading.yaml` is the only file
-you write, and its `policy:` block is the only place a policy is spelled. One key makes up the
-whole grammar: `backends`. A malformed block is refused before a backend is contacted, and the CLI
-reports it as exit 3.
+A backend reads a document through a library, an installed command or a service.
+A policy lists the default backends in the order you want them tried.
+Set `policy.backends` in `openreading.yaml`. An invalid policy stops the CLI with exit 3
+before it contacts a reader.
 
 Nine keys came before it, five of them compliance constraints core enforced against a per-vendor
 table it could not verify. They are gone, and `backends` is what replaced them: an operator who
@@ -35,20 +34,27 @@ Two profiles can select different models for the same program.
       codex-read:
         kind: local-cli
         tool: codex
-        model: your-codex-model
-      detailed-read:
+        model: gpt-5.4
+      claude-read:
         kind: local-cli
         tool: claude-code
-        model: opus
+        model: claude-opus-5-5
         reasoning_effort: high
     policy:
       backends: [openrouter-gpt, pymupdf]
 
-Local profiles require `tool` and `model`. Optional `reasoning_effort` and `timeout_s`
-apply to the whole read. The CLI handles sign-in and selects the model service.
-Name the profile directly or supply an explicit configuration to use it in a chain
-or strategy. An exported OPENREADING_CONFIG also selects that configuration.
-The HTTP server requires `allow_http: true` on each local profile it exposes.
+A `local-cli` profile requires `tool` and `model`. The bundled tools `codex` and `claude-code`
+launch `codex` and `claude`, respectively. Choose a model ID or alias that the installed CLI accepts.
+Model names must be printable, with no leading hyphen or surrounding whitespace.
+The program manages its own sign-in, tools, permissions and model service. A read can incur charges.
+An omitted `reasoning_effort` leaves the program's effort setting alone.
+The optional `timeout_s` applies per document and accepts 1 through 86400 seconds, default 300.
+
+Direct selection names the profile with `--backend` or Python's `backend=`.
+For chains and strategies, provide `--config`, Python's `config=` or an exported `OPENREADING_CONFIG`.
+The HTTP server requires an explicit deployment file and `allow_http: true` for each CLI profile.
+A CLI profile cannot set command arguments or an executable path. A trusted operator can register a
+command through `openreading.adapters.local_cli.recipes`.
 
 For an endpoint, `kind`, `base_url` and `model` are required. `reasoning_effort` is optional and follows the
 endpoint default when omitted. `pdf_dpi` accepts integer targets from 72 through 600.
@@ -63,9 +69,8 @@ key. The name is a backend id, so it follows the built-in slug shape (`openroute
 and hyphenated).
 
 `openreading.yaml` is operator configuration, and it often arrives with a repository you cloned.
-So a profile's key is bound to the profile's endpoint, and a file can only reach a key you gave
-that endpoint. Four rules hold it, and each stops one way a committed file could send your key to
-a host its author chose.
+For an OpenAI-compatible profile, a saved key is bound to the configured endpoint origin.
+Four rules stop a committed file from sending your key to a host its author chose.
 
 - A profile can never name a variable a built-in backend declares, such as `ANTHROPIC_API_KEY`.
 - A profile with `key_env` must use `https`, unless its host is `localhost`, `127.0.0.0/8` or

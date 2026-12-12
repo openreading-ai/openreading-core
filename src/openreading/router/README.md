@@ -109,7 +109,18 @@ uv run openreading backends
 A backend in your list whose key is missing fails when it is reached, and the trail names the
 variable. That is the intended behaviour: if you listed it, you meant it.
 
+For an installed CLI, the offline list checks executable availability. A sign-in probe such as
+`openreading backends --check codex-read` checks the program's account without testing a model read.
+An installed program can still use a remote model service. Review the [CLI profile](../adapters/README.md#installed-cli)
+and the program's settings before adding one to a chain.
+
 ## Recipes
+
+**Select an installed reader.** A directly named profile can come from a discovered project file.
+To let a default chain or strategy invoke that program, pass a trusted file with `--config PATH`
+or export `OPENREADING_CONFIG`. A path provided only through a project's `.env` file cannot grant this permission.
+For example, [configuration 17](../../../examples/configs/17-installed-cli.yaml) keeps unnamed requests on PyMuPDF.
+An explicit `--backend claude-read` uses the installed Claude Code profile.
 
 **Local only.** Name only backends that run on this machine:
 

@@ -45,7 +45,10 @@ A missing path raises `SourceNotFoundError`, which retains ordinary `OSError` at
 
 Backend resolution
 ------------------
-`backend` accepts a registry slug, `None`, or the reserved `strategy:<name>` prefix.
+`backend` accepts a built-in ID, a profile name, `None`, or the reserved `strategy:<name>` prefix.
+For an installed CLI, name the profile directly with `backend="codex-read"` or `backend="claude-read"`.
+Pass `config=` or export `OPENREADING_CONFIG` before using installed readers through a chain or strategy.
+A discovered project file cannot select an installed account through an unnamed chain on its own.
 `strategy=<name>` is sugar for that prefix. `strategy:none` forces the ordinary resolved chain.
 When no backend is named, `policy.backends` supplies the chain in written order.
 When that list is absent, the chain contains only `pymupdf` as the configuration-free default.
@@ -999,11 +1002,11 @@ def run(
     `deadline_ms` (BL-169) is the caller's absolute time budget for a DIRECTLY-NAMED backend only,
     forwarded to `run_request`'s named-backend branch (`prepare_named_backend`, BL-153's own
     plumbing). With no override, built-ins use `credentials.DEFAULT_DEADLINE_MS` (2 minutes).
-    A provider profile allows its `timeout_s` per chat call, 300 seconds by default. An explicit
-    budget replaces that limit and covers every call for the document. If time runs out during a
-    parse, the profile returns the pages it already completed as partial. The CLI
-    spelling of the same knob is `parse --deadline`, documented in `openreading.cli`. It has no
-    effect on resolved-chain or strategy dispatch, which manage their own node budgets.
+    A local CLI profile applies `timeout_s` to one document, including the program's version check.
+    An OpenAI-compatible endpoint applies it per chat call. Both default to 300 seconds.
+    An explicit `deadline_ms` replaces either limit for a directly named backend.
+    A CLI timeout ends the session. An endpoint can return completed pages as a partial parse.
+    The CLI spelling is `parse --deadline` in seconds. Chains and strategies manage their own budgets.
 
     `on_run_armed` is invoked once with the run id immediately after the ledger arms.
     Only a strategy-dispatch path arms one, so a named-backend or resolved-chain run

@@ -7,19 +7,16 @@
 [![python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)](pyproject.toml)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-OpenReading reads your documents with the backends your rules allow, and returns one JSON whose
-shape does not depend on which backend did the work. A backend is the thing that does the reading,
-such as PyMuPDF on your machine or Reducto's hosted API. Policy-aware means you write those rules
-once instead of choosing a backend for each document. A policy is a block in your
-`openreading.yaml` naming what a backend must guarantee before it may run, and no fallback relaxes
-it ([how it decides](src/openreading/router/README.md#how-it-decides)). Intelligent means a strategy
-acts on what a run reveals, so a local backend that returns almost no text escalates to a stronger
-one. One command takes a single document or a whole folder, and a folder comes back as one envelope
-holding one response per document.
+OpenReading reads one document or a folder and returns the same JSON structure across readers.
+A backend is the program or service that reads a document.
+Choose a local library such as PyMuPDF, a hosted API, or your [installed Codex or Claude Code CLI](#codex-and-claude-code).
 
-OpenReading is a library and a command you run on your own machine. It is not a hosted service, a
-user interface, or a model. If you call one parser and want its native output, call that parser
-directly. OpenReading earns its place when you switch, compare, or route between parsers.
+Name a backend for one run or set the default order in `openreading.yaml` under `policy.backends`.
+A strategy can try another reader when the first returns too little text.
+A folder produces one batch result with a separate entry for each file.
+
+Run OpenReading as a command or Python library, or start the HTTP API on your own machine.
+The same response format lets you switch readers and [compare their results](#compare-route-strategy).
 
 Most of this codebase is written by AI agents, under rules that assume an agent wrote it. An agent
 produces a confident sentence as easily as a true one, so the checks here aim at the claims the
@@ -82,21 +79,16 @@ a value. You can ask for four things.
   `leaderboard` ranks backends against documents you labeled, which means a small `case.json` of
   expected values beside each one. `benchmark run` also measures backends and strategies with
   publisher-owned public scorers ([Evals](src/openreading/evals/README.md)).
-- **[route](src/openreading/router/README.md)**: some documents may only go to vendors that meet
-  a policy. The router applies the policy you name and drops every failing backend before anything
-  runs.
+- **[route](src/openreading/router/README.md)** shows the default chain before you send a document.
+  An explicit backend runs directly. Server API key scopes limit what each caller can run.
 - **[strategy](src/openreading/strategies/README.md)**: you want a cheap backend first and a
   stronger one only when the first result falls short. A strategy is a named plan that decides
   for you. Each run leaves a trace of which backends ran and why. `explain` prints that trace, and
   `replay` re-runs its decisions against the same document and config.
 
-**What you need.** Bring a backend and documents it can read. Each backend declares its formats,
-such as PDF, images, office files, HTML and EPUB.
-[The adapter catalog](src/openreading/adapters/README.md) lists the formats per backend. An adapter
-is the package that wraps one backend. The router skips a backend that cannot read your files and
-records the drop as `unsupported_format`. PyMuPDF and Tesseract run locally with no key, while a
-hosted backend needs your vendor key. If you have no document to hand, two synthetic ones ship in
-[`examples/`](examples/README.md) and every parse on this page runs against them.
+**What you need.** Start with a reader and a [synthetic example](examples/README.md).
+The [adapter catalog](src/openreading/adapters/README.md) lists each backend's input formats and setup requirements.
+A reader can refuse a file it cannot process. A folder run records that failure alongside the other results.
 
 ## Install
 
@@ -160,6 +152,45 @@ name rather than as a crash later:
 BACKEND                        TYPE               CONFIGURED  MISSING
 tesseract                      oss_library        no          tesseract binary (brew install tesseract / apt install tesseract-ocr)
 ```
+
+## Codex and Claude Code
+
+Use the command you already run in a terminal. Install and sign in to either `codex` or `claude`
+on the machine running OpenReading. Run `uv run openreading setup --provider` to choose the CLI,
+enter a model ID and save a profile in `openreading.yaml`. A profile gives that combination a
+backend name you can pass to `--backend`.
+
+To try the [example configuration](examples/configs/17-installed-cli.yaml) without editing your own file,
+check the example model IDs against your account. Validate the file without sending a document.
+
+```bash
+uv run openreading strategy validate --config examples/configs/17-installed-cli.yaml
+# examples/configs/17-installed-cli.yaml: OK (0 strategies)
+```
+
+Choose either command below. Each starts a real session using the CLI's tools, permissions and sign-in.
+The program can send content to its model provider and incur charges. Use documents you trust.
+
+```bash
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend codex-read --extract
+
+uv run openreading parse examples/bank/drawing_mounting_bracket_asme.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend claude-read --schema drawing_title_block
+```
+
+| What you want | What to pass | Where to look |
+|---|---|---|
+| Transcription in reading order | `parse` with a backend alone | `document.markdown` and `document.text` |
+| General fields from unfamiliar documents | `--extract` | `typed_fields`, including `document_type` when available |
+| Fields you specify | `--schema rfq` or `--schema ./fields.yaml` | `typed_fields` and `schema_check` |
+
+The CLI decides how to inspect each file. OpenReading supplies the requested schema and checks the returned fields.
+Generic extraction uses the same [generic schema](src/openreading/schema_bank/generic.v1.yaml) for each document.
+It does not switch to a specialized schema when the reader identifies a document type.
+
+See [installed CLI profiles](src/openreading/adapters/README.md#installed-cli) for model switching, sign-in checks and Python.
+The [folder example](examples/README.md#read-a-mixed-folder-with-an-installed-cli) saves one JSON file per successful read.
 
 ## Your first parse
 
@@ -301,9 +332,9 @@ one. `✗ DIVERGENT` labels the CONTENT section rather than the whole run. The r
 verdict is `equivalent`, because one misread label is not enough to call a winner.
 `--format diffs` is where the disagreement itself lives.
 
-**Route.** Route prints the chain that would run, before anything runs. A bank statement is the
-everyday case. It names a person, an account and every place they spent money, and plenty of teams
-may not ship one to an arbitrary vendor. So you say which vendors may see it:
+**Route.** Inspect the default chain before any reader receives a document.
+This example tries two offline readers in order. An explicit backend selection overrides that default.
+Save the example in a directory without an existing `openreading.yaml` to avoid overwriting your profiles.
 
 ```bash
 cat > openreading.yaml <<'YAML'
@@ -320,10 +351,11 @@ uv run openreading route examples/john_smith_1000_2026_01.pdf
   "terminal_reason": null }
 ```
 
-That printed a chain and read nothing, and no flag named the list: every command finds
-`openreading.yaml` in the working directory the same way. Add `--run` to execute the chosen
-backend and get the envelope back beside the chain. `fallbacks` is the order a `--run` tries next
-if `pymupdf` fails, and reordering your list reorders it.
+The route command discovered `openreading.yaml` in the working directory and printed the plan.
+Add `--run` to execute the chain and return the resulting envelope alongside it.
+If PyMuPDF fails, the router tries the entries in `fallbacks` in the order shown.
+For a chain using an installed CLI, explicitly select a trusted configuration with `--config PATH` or export
+`OPENREADING_CONFIG`.
 
 `policy:` has one key. Earlier versions had nine, asking the engine to enforce a compliance
 posture by reading a per-vendor table it kept in its own source: whether each vendor signs a BAA,
@@ -467,7 +499,7 @@ Five numbers travel with this project, and only one of them is the code you inst
 
 | Number | Where you read it | What it identifies | When it changes |
 |---|---|---|---|
-| `schema_version` `0.3` | every response envelope | the JSON contract that response obeys | a new version file lands in [`src/openreading/schemas/`](src/openreading/schemas/README.md) |
+| `schema_version` `0.4` | every response envelope | the JSON contract that response obeys | a new version file lands in [`src/openreading/schemas/`](src/openreading/schemas/README.md) |
 | package `0.3.0` | `uv run openreading --version`, `openreading.__version__`, `pyproject.toml` | the code you installed | a package release or explicit version change; the RC tag alone does not change it |
 | `"version": "0.3.0"` | `GET /healthz` on a running `openreading serve` | the package number of the process answering you | with the package number, never on its own |
 | heading `[0.4.0]` | [`CHANGELOG.md`](CHANGELOG.md) | a development milestone merged to `main` | a milestone merges, so it runs ahead of the package number and meets it at the first tagged release |
@@ -550,7 +582,8 @@ command.
 | **how to build against the response JSON** | [Annotated response and Python consumer](src/openreading/schemas/README.md#understanding-the-response-json), or `uv run openreading help response` |
 | what the shipped example documents contain and where they came from | [`examples/README.md`](examples/README.md) |
 | complete, generously commented `openreading.yaml` files, from simple defaults to composed strategies | [Configuration examples](examples/configs/README.md) |
-| choose an installed CLI, connect an endpoint or find a backend's credential source | [Provider profiles](src/openreading/adapters/README.md#provider-profiles), `openreading help setup`, and `openreading help keys` |
+| read files with Codex or Claude Code and change models per task | [Quickstart](#codex-and-claude-code), [example YAML](examples/configs/17-installed-cli.yaml), [installed CLI reference](src/openreading/adapters/README.md#installed-cli) |
+| connect an endpoint or find a backend's credential source | [Provider profiles](src/openreading/adapters/README.md#provider-profiles), `openreading help setup`, and `openreading help keys` |
 | install local engines, enable OCR, and distinguish Docling Slim from Docling Serve | `uv run openreading help local-ocr`, then [local setup walkthrough](src/openreading/adapters/README.md#local-setup-walkthrough) |
 | each backend's variables, runtime location, and env-var precedence rules | [`src/openreading/adapters/README.md`](src/openreading/adapters/README.md), then `uv run python -m pydoc openreading.credentials` |
 | the exact JSON shapes (the contract) | [`src/openreading/schemas/README.md`](src/openreading/schemas/README.md), then the `*.json` files beside it |

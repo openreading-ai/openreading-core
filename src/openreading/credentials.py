@@ -18,6 +18,10 @@ run gets a fresh adapter instance (D-v2-6 / D-v2-8.1), so a credential-bound cli
 shared across requests. Keys never travel in a request body — only `credentials_ref` handles do —
 and recorded fixtures are scrubbed of every secret before they touch disk.
 
+Installed CLI profiles declare `cli_managed` authentication. Codex and Claude Code use their
+own sign-in instead of requesting a key from this broker. The child can read exported credentials.
+See `openreading.adapters.local_cli.runner` for the environment passed to each program.
+
 Precedence (D-v2-1), highest first
 ----------------------------------
   1. request-embedded value (`backend.runtime`, config fields only — EXCEPT `endpoint`, refused)
@@ -194,7 +198,9 @@ Per-backend reference
             default mistral-ocr-latest)   ops: parse, extract
             limits: INLINE OCR/Document AI; public URL or base64 bytes; native Markdown, blocks,
             bounds and confidence
-  <profile> [http, + pymupdf for PDFs]   auth: the profile's `key_env` var (bound to its
+  <local-cli profile> [installed executable]   auth: CLI sign-in   ops: parse, extract
+            config: tool and model in openreading.yaml, with optional reasoning_effort and timeout_s
+  <openai-compatible profile> [http, + pymupdf for PDFs]   auth: the profile's `key_env` var (bound to its
             endpoint, see above), or none
             config: none (base_url and model come from openreading.yaml)   ops: parse, extract
             limits: one provider profile per `providers:` entry (`openreading.config`)
@@ -208,6 +214,10 @@ running or the live test connects to a dead address instead of skipping.
 
 Actionable failures
 -------------------
+Installed CLI profiles report `auth_rejected` with a sign-in hint for the selected tool.
+Check the account used by that program before retrying. The following key guidance applies to
+backends using the credential broker.
+
   * `auth_rejected` — a key that is present but rejected by the provider (HTTP 401/403, IAM
     AccessDenied, GCP PermissionDenied/Unauthenticated, an anthropic AuthenticationError). Every
     surface shows the same key-free sentence, "key was found but rejected by <backend>: check

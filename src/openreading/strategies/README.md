@@ -8,7 +8,7 @@
 ## What this gives you
 
 You have a local parser that is right on documents made by software and wrong on scans. A backend is
-one parser, whether a local library, a self-hosted model, or a hosted API. A stronger backend reads
+a reader such as a library, an installed command or a hosted API. A stronger backend reads
 the scans well, but it is slower or bills every call. You want the cheap one first, the strong one
 only when the cheap result cannot be trusted, and a record of why each call happened. A strategy is
 that rule written once in `openreading.yaml` and invoked by name from the CLI, Python, or HTTP. For
@@ -561,6 +561,29 @@ Build a dataset with [Evals](../evals/README.md), and calibrate on documents you
 the leaderboard on.
 
 ## Recipes
+
+**Try an installed reader when local text falls short.** From the repository root, save this file as
+`reader-strategy.yaml`. Choose a model your [installed Codex CLI](../adapters/README.md#installed-cli) can use.
+The second step can send the file to your model provider and use account credits.
+
+```yaml
+version: 1
+providers:
+  codex-read: {kind: local-cli, tool: codex, model: gpt-5.4}
+strategies:
+  read_text:
+    try: [pymupdf, codex-read]
+    escalate_when: looks_bad
+```
+
+Pass the file explicitly to authorize this strategy to use the installed program.
+Validation checks the configuration without reading a document. The parse runs the strategy.
+
+```bash
+uv run openreading strategy validate --config reader-strategy.yaml
+uv run openreading parse examples/john_smith_1000_2026_01.pdf \
+  --config reader-strategy.yaml --strategy read_text
+```
 
 **Apply a preset when no backend is named.** Put `defaults: {strategy: offline_first}` above
 `strategies:`. A request with `backend.id: null`, or `openreading.run("sample.pdf",

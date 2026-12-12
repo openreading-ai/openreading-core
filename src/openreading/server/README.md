@@ -206,8 +206,10 @@ for i in 1 2; do curl -s -X POST localhost:8787/v1/parse -H 'content-type: appli
 {"backend":"pymupdf","warnings":["confidence_unavailable","idempotent_replay"]}
 ```
 
-**You should see** `idempotent_replay` on the second call. Routed runs are cached for 15 minutes,
-keyed on content plus options, and the cache dies with the process. `POST /v1/route` with the same
+**You should see** `idempotent_replay` on the second call. The server caches eligible routed results
+for 15 minutes by content and options. The cache dies with the process.
+[Installed CLI profiles](#serve-an-installed-cli-profile) skip this cache. A repeated request can incur another charge.
+`POST /v1/route` with the same
 body returns the routing plan without running a backend. `"id": "strategy:offline_first"` runs a
 preset with no config file. A strategy is a named plan over one or more backends, and a preset is
 one built into the package. Your own strategies load only from the file `OPENREADING_CONFIG` names.
@@ -380,6 +382,49 @@ it then answers 403 naming a backend you believe you allowed. Check each id agai
 values `GET /v1/backends` returns.
 
 ## Recipes
+
+### Serve an installed CLI profile
+
+Start the server under the account that signed in to the installed program.
+Each accepted file can use that account's tools and credits. Review the
+[security boundary](../../../SECURITY.md#installed-command-line-readers) before granting access.
+The server reads `OPENREADING_CONFIG` at startup and skips installed CLI profiles without `allow_http: true`.
+Restart it after changing the file.
+
+Save this as `reader-server.yaml` with a model available to your Claude Code installation.
+For Codex, use `tool: codex`, a Codex model and a matching profile name in all three places.
+
+```yaml
+version: 1
+providers:
+  claude-read:
+    kind: local-cli
+    tool: claude-code
+    model: claude-opus-5-5
+    allow_http: true
+```
+
+Export the same private caller token as `OPENREADING_API_KEY` in two terminals.
+In the first terminal, restrict that token to the named profile and keep the default loopback address.
+
+```bash
+OPENREADING_CONFIG="$PWD/reader-server.yaml" \
+  OPENREADING_API_KEYS="${OPENREADING_API_KEY:?Set a private caller token}" \
+  OPENREADING_API_KEY_SCOPES="$OPENREADING_API_KEY=claude-read" \
+  uv run openreading serve
+```
+
+In the second terminal, upload a sample for generic extraction. This starts a real read.
+The upload needs no server filesystem access. The server uses the CLI's existing sign-in.
+
+```bash
+printf 'Authorization: Bearer %s\n' "$OPENREADING_API_KEY" | \
+  curl -sS http://127.0.0.1:8787/v1/parse -H @- \
+  -F 'file=@examples/bank/rfq_ardent_letter_quote.pdf' \
+  --form-string 'request={"backend":{"id":"claude-read"},"extraction_schema":{}}'
+```
+
+### Webhooks and network access
 
 **Receive a vendor webhook instead of polling.** (needs a hosted key, so the shape is shown and
 not run)

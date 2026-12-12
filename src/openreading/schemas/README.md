@@ -407,14 +407,14 @@ produced any.
 ### Reading an error
 
 There is no exhaustive error vocabulary for a response, so always keep an unknown-code branch.
-`status.error.code` is an unconstrained string with no enum. Four shipped adapters populate it.
+`status.error.code` is an unconstrained string with no enum. Several adapters populate it.
 `nuextract` sets `backend_validation` when the model answers and the
-answer fails its own template validation. An `openai-compatible` profile sets `backend_validation`
+answer fails its own template validation. An `openai-compatible` or `local-cli` profile sets `backend_validation`
 when an extraction reply is not a JSON object. A reply that is an object but misses the schema
 keeps its fields, and `schema_check` reports the gap. `google-gemini` sets `malformed_response` when its
 structured output is not a JSON object, and `interaction_incomplete` when the vendor reports that
 the interaction did not finish. `mistral-ocr` sets `malformed_response` for the same reason as
-Gemini. Neither local backend ever sets it.
+Gemini.
 
 A terminal failure on the CLI gives you no envelope to read at all. The run exits 3, writes zero
 bytes to stdout, and names the reason on stderr instead:
@@ -434,12 +434,11 @@ a failed item keeps its own error beside the items that succeeded
 ([Batch runs](../batch/README.md)).
 
 > [!IMPORTANT]
-> The words `timeout`, `rate_limited`, `auth`, `provider_error`, `unsupported_feature`,
-> `invalid_input`, `exhausted`, `budget_exhausted`, `transient` and `any` are not response values
-> and never appear in `status.error.code`. They are the keys of the `on_error` map you write in
-> `openreading.yaml`, a closed set that `strategy-config` validates when it loads your config
-> ([Strategies](../strategies/README.md)). They are a vocabulary for authoring a config, not one
-> for reading a result.
+> A [strategy](../strategies/README.md) accepts a fixed set of keys under `on_error`.
+> Backend error codes can share a name with those keys. For example, an installed CLI usage limit
+> can produce `error.backend_code` of `rate_limited` in an HTTP error body.
+> A partial extraction can arrive in a successful HTTP response with `status.error.code` of `backend_validation`.
+> Check both the HTTP status and the returned envelope's `status.state` when present.
 
 ## Lineage
 
@@ -497,18 +496,21 @@ exactly, prefix included, so a stored response tells you which compiled strategy
 |---|---|---|
 | `backend.id` | response | every backend, always |
 | `backend.type` | response | every backend, always |
-| `backend.version` | response | six hosted or self-hosted adapters (`azure-document-intelligence`, `anthropic-claude`, `google-gemini`, `mistral-ocr`, `open-ocr`, `qwen-vl`), each from a value the vendor echoes back. Neither local backend |
+| `backend.version` | response | optional model or version supplied by the adapter. Installed CLI profiles fall back to the requested model name. |
 | `schema_url` | response | no backend shipped today |
 | `orchestration.config_hash` | response, strategy runs only | every strategy run |
 | `resolved_version` | a journal or step record, never a response | recorded per step when a backend reports one |
 | `registry_fingerprint` | ledger header only | every journaled run |
 | `pinned_eligible` | ledger header only | written on the first arm, read on resume |
 
-> [!WARNING]
-> `backend.version` answers "which version of the parser produced this row". Only the six hosted
-> or self-hosted adapters set it, from a value the vendor echoes back. A `pymupdf` or `tesseract`
-> row has none, so record the version of the `openreading` package yourself if you need to
-> reproduce a result later.
+For [installed CLI profiles](../adapters/README.md#installed-cli), `backend.id` is the profile name.
+When raw output is included, `backend_raw.payload.requested_model` identifies the configured model.
+Inspect `backend_raw.payload.model` for a reported model and `backend_raw.payload.cli_version` for the executable version.
+A missing model report leaves the resolved identity unknown, even when `backend.version` contains a name.
+
+For example, `schema_check.schema_ref` equal to `bank:drawing_title_block@v1` identifies the requested extraction schema.
+The reader determines the values. Validation checks structure and field presence without checking the document for factual accuracy.
+Record your OpenReading package version separately when you need to reproduce a run.
 
 ### Clocks and byte stability
 

@@ -5,12 +5,41 @@ the code.
 
 ## What this is
 
-One unified API for document processing: one request shape, one response schema over many
-backends (hosted APIs, OSS libraries, self-hosted models). Three surfaces speak the vendored
-JSON Schemas in `src/openreading/schemas/`, which are the source of truth: the CLI, Python
+One unified API for document processing covers hosted APIs, libraries, self-hosted models and installed CLIs.
+Three surfaces speak the vendored JSON Schemas in `src/openreading/schemas/`, which are the source of truth: the CLI, Python
 (`openreading.run` / `route` / `compare`), and HTTP (`openreading serve`). The router never
 branches on backend type. Adapters self-describe with a static `AdapterDescriptor` plus 8
 methods.
+
+## Reading with Codex or Claude Code
+
+A backend reads one document. An installed CLI profile pairs a local program with a model under a backend name.
+Start with [the complete example](examples/configs/17-installed-cli.yaml) and the [adapter guide](src/openreading/adapters/README.md#installed-cli).
+
+- Use the profile name with `--backend`, such as `codex-read` or `claude-read`. The corresponding
+  `tool` values are `codex` and `claude-code`. The Claude Code executable is `claude`.
+  The hosted `anthropic-claude` adapter has its own credentials.
+- Use `openreading backends` for offline discovery. Use `openreading backends --check NAME` for the
+  installed program's sign-in status. Neither proves that the selected model can read the document.
+- Pass a trusted file with `--config` for strategies or default chains using installed programs.
+  A discovered project file alone cannot send documents through an installed reader's account.
+  HTTP also requires `allow_http: true` on the profile. Keep that opt-in in the operator's deployment file.
+- Use `--extract` for a mixed folder or `--schema drawing_title_block` for a known field set.
+  Omitting both asks for transcription. Each file gets its own session and result.
+  Check `status.state`, `warnings` and `schema_check` for each response. Schema validity cannot establish factual accuracy.
+- Treat a live read as use of the operator's account and configured tools. The CLI may send content
+  off the machine or spend credits. A temporary working directory does not confine tools.
+- Keep invocation options in `src/openreading/adapters/local_cli/recipes.yaml` and model choices in profile YAML.
+  Use `tests/test_local_cli.py` for offline fixtures. The opt-in live tests use synthetic files and real accounts.
+
+For an authorized test with the sample configuration, check the model ID before the second command.
+The first command validates the file offline. The second uses Claude Code to read one synthetic document.
+
+```bash
+uv run openreading strategy validate --config examples/configs/17-installed-cli.yaml
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend claude-read --schema rfq
+```
 
 ## The one rule that shapes everything else
 

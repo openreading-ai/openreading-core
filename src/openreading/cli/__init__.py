@@ -18,25 +18,24 @@ explains. The comparison also needs the `tesseract` executable on your PATH.
 
     openreading backends
     openreading parse $F --backend pymupdf > out.json
-    openreading parse examples/ --backend pymupdf > all.json
+    openreading parse 'examples/*.pdf' --backend pymupdf > all.json
     openreading compare $F --backends pymupdf,tesseract --format table
 
 `backends` says what runs on this machine and what each other backend still
 needs. The first `parse` reads one document and prints one response envelope.
-The second points the same command at a FOLDER and prints one batch-result
-over every document in it, which is the one-argument difference that most
-readers miss. `compare` runs two backends over one page and shows you the
-lines they read differently.
+The second selects five PDFs and prints one batch result. The final command
+compares the two readings of the same page.
 
     $ jq -r .status.state out.json
     succeeded
-    $ jq -c .summary all.json
-    {"total":6,"succeeded":5,"failed":1,"pages_processed":10,...}
+    $ jq -c '.summary | {total,succeeded,failed}' all.json
+    {"total":5,"succeeded":5,"failed":0}
 
-`examples/` holds five PDFs and a README, so `total` is 6 and the README is a
-FAILED item carrying PyMuPDF's own `unsupported_format` reason. Every source is
-offered to the backend, so nothing is filtered out before it is tried, and the
-count always accounts for every file you pointed at.
+A folder path includes documents and supporting files in its subfolders.
+The quoted glob selects the PDFs and leaves the expected records out.
+
+For an installed Codex or Claude Code CLI, see `openreading help setup`.
+The CLI uses its own account and may send documents to a model provider.
 
 From a clone the command is `uv run openreading`; an installed package puts
 `openreading` on your PATH. Read the topics with `openreading help`.
@@ -461,9 +460,9 @@ is required (else exit 2).
     openreading parse loan.pdf --strategy cheap_first
 
 Single-document flags:
-  --backend SLUG      one built-in backend (`openreading backends` lists them).
-                      The slug must also resolve in the adapter catalog; a
-                      divergence is exit 2, not a traceback.
+  --backend SLUG      one built-in ID or configured profile name.
+                      Run `openreading backends` to list both kinds.
+                      An unknown name exits 2.
   --strategy NAME     a strategy or preset; the response then carries an
                       `orchestration` block. An unknown name is exit 2
                       (`unknown_strategy`, DECISIONS D-v3-2).
@@ -523,10 +522,11 @@ Single-document flags:
                       `--strategy` / `--no-strategy`, which manage their own
                       per-node budget. `0` or negative means fail fast: do not
                       wait at all.
-                      A provider profile instead allows 300s per chat call
-                      when you omit this flag. An explicit deadline covers
-                      all selected pages. If time runs out after some pages
-                      finish, parse returns them with status `partial`.
+                      An endpoint profile defaults to 300s per chat call.
+                      A local CLI profile defaults to 300s per document.
+                      An explicit deadline covers all selected pages.
+                      An endpoint can return completed pages as partial.
+                      A CLI timeout ends that document's session.
 
 Single-document exits: 0 printed; 2 selector misuse, unknown backend/strategy,
 unresolvable source; 3 cannot run (missing credentials -- the message names the
@@ -583,16 +583,15 @@ Batch flags (in addition to the single-document ones):
   --save-dir DIR      also write each succeeded item's response to
                       `DIR/<relpath>.json`.
 
-A file whose format the backend cannot take is a SKIPPED item with a reason
-(the backend's own `unsupported_format`) -- never a crash, never a silent
-omission. Per-item isolation (M6) means a failure never raises out of the
-batch, so the stderr progress line (`[i/N] <path> <state> <code>: <message>`)
-is the only place a failed item's message is read. A `[preflight]` advisory
-prints when requested concurrency exceeds a named backend's declared
-limit. A
-`--jobs N` above that backend's
-`descriptor.batch.max_concurrency`, naming N and the cap, because only the
-capped value survives into `request.jobs`. A source list that resolves to zero
+A directory includes its subfolders. Each file gets its own result and
+each installed CLI read uses a separate session. A failed item carries
+`items[].error`. Inspect `items[].response.status` for partial answers.
+A failure in one file leaves other files eligible for processing.
+
+A `[preflight]` advisory names the requested concurrency and the backend's
+limit when `--jobs N` exceeds `descriptor.batch.max_concurrency`. Only the
+capped value survives into `request.jobs`.
+A source list that resolves to zero
 documents prints the envelope's `empty_batch` warning to stderr so silence is
 never mistaken for a hang. Exits: 0 nothing FAILED; 4 partial (some items
 failed); 1 nothing succeeded (an unknown `--strategy` becomes a failed item per
@@ -804,9 +803,11 @@ hides the ones that already answered.
     docling  endpoint  not_configured  no        -        not configured:...
                                           (columns abridged for this page)
 
-The table includes provider profiles named in the selected file's
-`providers:` block. For installed readers, `--check NAME` checks the
-program's sign-in. A discovered profile also appears in the offline list.
+The table includes profiles from the selected file's `providers` block.
+An installed CLI profile can appear before you authorize any reads.
+The offline check looks for the executable. Use the profile name with
+`--check` to check sign-in without sending a document. A live sign-in
+check cannot establish which models the account can use.
 
     OPENREADING_CONFIG=./ci/openreading.yaml openreading backends
 
@@ -869,10 +870,12 @@ Only secrets reach the keychain. `keys set` takes a backend slug, never a free
 variable name. Naming one variable after the slug saves only that one, and it
 must be a secret the backend declares. `keys set anthropic-claude
 ANTHROPIC_MODEL` exits 2, because a model name is a setting that stays in the
-environment or `openreading.yaml`. A provider profile in `openreading.yaml`
-counts as a backend, and its one secret is the variable its `key_env` names.
+environment or `openreading.yaml`. An endpoint profile names its optional
+key with `key_env`. Installed CLI profiles use the program's own sign-in.
+For example, sign in with Claude Code to use a `tool: claude-code` profile.
+The key for `anthropic-claude` belongs to the separate hosted API.
 
-A provider profile's key is bound to that profile's endpoint, because a
+An endpoint profile's key is bound to that profile's origin, because a
 cloned repository's `openreading.yaml` could otherwise point a profile at its
 author's host. `keys set openrouter-gpt` saves `OPENROUTER_API_KEY` for
 `https://openrouter.ai` only, so another profile naming the same variable for
@@ -938,10 +941,10 @@ a failed keychain operation, or an interactive save without a terminal.
 
 setup [--provider] [--config PATH]
 ----------------------------------
-Get a backend working without reading anything else first. `setup` is
-a short run of questions: pick backends, paste each key into a hidden prompt,
-test it, and add what worked to `openreading.yaml`. It needs the `[setup]`
-extra and a terminal.
+Run `setup --provider` to configure Codex, Claude Code or a model endpoint.
+For a backend with an API key, run `setup` and enter the key at the hidden
+prompt. The wizard offers to test it and update `openreading.yaml`.
+Both paths need the `[setup]` extra and a terminal.
 
     OpenReading setup
     Keys are saved to the macOS Keychain. Your shell and .env still take
@@ -968,10 +971,11 @@ does, saves keys the way `keys set` does, and probes the way `backends
 --check` does, so the wizard and a script never disagree about a backend.
 
 Enter always takes the safe choice: no backend picked, keep a saved key, and
-no to every question. The probe is a network call and the file is committed,
-so each asks first. Every step ends with a ✓, ✗ or - line. After a rejected
-key, the ✗ line names the variable, and you can enter the key again, keep it,
-or remove it. A key no probe answered, because you declined the test or the
+no to every question. The wizard asks before checking a sign-in,
+contacting an endpoint or writing the configuration.
+Every step ends with a ✓, ✗ or - line. After a rejected key, the ✗ line
+names the variable. You can enter the key again, keep it or remove it.
+A key no probe answered, because you declined the test or the
 backend has no free one, is "saved, not tested" and marked -. It is offered
 for `policy.backends` only in its own question, and Enter leaves it out.
 A backend already in the keychain shows as "set up, from keychain",
@@ -985,17 +989,32 @@ else the one other commands read here, else `./openreading.yaml`.
 
 `setup --provider` adds an installed CLI or a model endpoint. A provider
 profile is a named backend in the `providers:` block of `openreading.yaml`.
-Choose Codex CLI or Claude Code CLI, enter the model and name the profile.
-The wizard can check the program's sign-in without sending a document.
-The CLI uses its existing tools, permissions, sandbox and model service.
-Use separate profiles to choose different models for different tasks.
+Choose Codex CLI or Claude Code CLI, enter a model ID and name the profile.
+The program must be installed on PATH and signed in under your account.
+The wizard offers a sign-in check without sending a document. This setup
+path can add a CLI profile without an OS keychain.
+
+The profile name becomes the backend ID. For example, choose `codex-read`
+for the `codex` tool or `claude-read` for the `claude-code` tool.
+The latter runs the `claude` command. The `anthropic-claude` backend
+uses a separate hosted API.
 
     openreading setup --provider
-    openreading parse FILE --backend codex-read --schema rfq
+    openreading backends --check codex-read
+    openreading parse FILE --backend codex-read --extract
+    openreading parse FILE --backend claude-read --schema rfq
 
-Select a CLI profile directly or pass its configuration with `--config`.
-An exported `OPENREADING_CONFIG` also enables the configured chain.
-The HTTP server requires `allow_http: true` on each exposed CLI profile.
+Run only the examples for profiles you created. Each file starts a real
+session that can use the program's tools, network access and credits.
+The program decides how to inspect each file. Plain parse transcribes
+it. Use `--extract` for generic fields or `--schema` to name a field set.
+One schema applies to every input in a folder.
+
+Give each model its own profile and switch with `--backend NAME`.
+The optional `reasoning_effort` passes an effort level to the program.
+The optional `timeout_s` defaults to 300 seconds per document.
+For chains and strategies, pass `--config PATH` or export
+`OPENREADING_CONFIG`. HTTP also requires `allow_http: true` per profile.
 
 For OpenAI-compatible endpoints the starting points (OpenAI,
 OpenRouter, Groq, Ollama, LM Studio, other) fill in a base URL and a key
@@ -1010,8 +1029,8 @@ model, including an Ollama model listed with its default `:latest` tag.
 If the list omits your model, setup reports that the endpoint responded and
 still offers it for `policy.backends`. A parse tests the model itself.
 
-Exits: 0 done, with every ✗ already reported. 2 no terminal (use `keys set
---stdin` and `keys list` instead), no `[setup]` extra, or no usable keychain.
+Exits: 0 done, with every ✗ already reported. 2 no terminal, no `[setup]`
+extra, or no usable keychain for a flow that needs saved keys.
 3 an `openreading.yaml` that does not load. 130 stopped with Ctrl+C, after
 naming the keys already saved.
 
@@ -1467,13 +1486,12 @@ Re-execute the strategy for the document but take, at each decision point, the
 choice logged in `--trace` (a saved response or bare orchestration JSON) -- the
 TraceDecider (`decider: "trace"` in the new records, DECISIONS D-v3-18). A
 decision absent from the trace takes the engine default (`trace_missing`).
-Deterministic and offline for local backends; it consults no LLM, so the
-LLM-enablement gate is moot. The strategy name comes
-from `--strategy` or the trace (neither: exit 2). A trace whose `config_hash`
-differs from the freshly compiled one is REFUSED (exit 3): its logged decisions
-were made under a different configuration, not merely a
-different document; a trace with no `config_hash` at all is left to the
-per-decision `trace_missing` downgrade.
+Replay reuses decisions and runs the selected readers again. An installed
+CLI can contact its provider and spend credits during replay.
+The strategy name comes from `--strategy` or the trace. Omitting both
+exits 2. A mismatch between the trace and the compiled `config_hash`
+exits 3. If the trace lacks this hash, each missing decision uses the
+`trace_missing` fallback.
 
 calibrate <dataset> --strategy NAME
 ...................................
@@ -1489,8 +1507,9 @@ excluded from `scorer_agreement` rather than silently required; the report's
 `n_scored` (next to `n_docs`) says how many contributed and a `[calibrate]`
 stderr advisory fires when some or all of the sample went unscored -- an
 unlabeled sample would otherwise yield a flat, precise-looking agreement number
-that measured nothing. Offline for local backends. Rung-1 runs under a fixed
-60s deadline; `RetryableError` / `unsupported_feature` exit 3.
+that measured nothing. A first step using an installed CLI can contact
+its provider for each case. The first step runs under a fixed 60s deadline.
+`RetryableError` and `unsupported_feature` exit 3.
 
 Calibration needs a cascade whose first step names one backend. A race such
 as `fast`, or a cascade starting with a parallel step, exits 3. Only numeric
@@ -1964,7 +1983,8 @@ The launcher skips dotenv and never discovers a working-directory config.
 Without --keychain, the process reads the environment only.
 --keychain also reads keys saved with `openreading keys set`.
 Your MCP client config then carries no env block with a key in it.
-No tool runs a hosted backend. Imports use the fixed local profile.
+Imports use the fixed local profile. Listing a CLI reader here does not
+select it for imports. Use `parse --backend NAME` for an installed reader.
 
 This profile accepts one PDF, at most 25 MiB and 100 physical pages.
 It uses local PyMuPDF without OCR, passwords, routing, or hosted fallback.

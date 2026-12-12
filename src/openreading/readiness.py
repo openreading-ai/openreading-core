@@ -1,15 +1,14 @@
-"""Backend readiness: is a backend runnable here, and if not, exactly
-which env vars are missing? Drives `openreading backends` and the server's GET /v1/backends. All
-resolution is offline (no network, no key validation): it reports what the broker CAN find in the
-environment, and in the OS keychain when the process opted in (`openreading.credentials`), never
-whether the provider would accept it.
+"""Check dependencies and credential sources offline for the CLI and HTTP server.
 
-It also owns the other half of the credential story, the key the broker DID find but the provider
-REJECTED (`backend_code="auth_rejected"`). `auth_rejected_hint` renders the one sentence the
-`openreading.credentials` docstring promises. `auth_hinted` stamps it onto the failure at the
-execution boundary, so every surface (CLI, HTTP API, batch item, plan trail) names the env var to
-fix without each one re-deriving it. `auth_hinted` also redacts any OTHER secret the broker
-resolved for the backend out of every failure's message, not only the auth_rejected one (BL-37).
+`openreading backends` and `GET /v1/backends` report what the process can find.
+For an installed CLI profile, readiness checks for the executable on PATH.
+Use `openreading backends --check NAME` to check sign-in through the program.
+Only a document read exercises the chosen model.
+
+When authentication fails, `auth_rejected_hint` identifies the credential variable or the CLI
+that manages sign-in. The `auth_hinted` wrapper attaches this guidance at the execution boundary.
+Every surface gets the same hint. It also redacts secrets the broker resolved for this backend
+from every failure message (BL-37).
 """
 
 from __future__ import annotations
@@ -137,10 +136,11 @@ def _descriptor_for(slug: str):
 
 
 def auth_rejected_hint(backend: str, descriptor=None) -> str:
-    """The one sentence every surface shows for `auth_rejected`, the sentence the
-    `openreading.credentials` docstring promises: the key was found, the provider said no, here is
-    the var to check. `descriptor=None` resolves it from the registry by slug. It NEVER carries the
-    provider's response body, because providers have been seen echoing the rejected key back."""
+    """Point to the configured CLI sign-in or the credential variable for this backend.
+
+    Resolve missing descriptors by name. Keep provider output out of the hint because it may
+    contain the rejected credential.
+    """
     if descriptor is None:
         descriptor = _descriptor_for(backend)
     if descriptor is not None and descriptor.provisioning.auth == "cli_managed":

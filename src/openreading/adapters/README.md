@@ -21,13 +21,11 @@ no key.
 One command tells you which backends are ready on this machine. Each backend lives in its own
 package, and `BUILTIN_ADAPTERS` in `registry.py` is the only registration point for a built-in.
 A [provider profile](#provider-profiles) adds a backend from `openreading.yaml` instead. Run
-`uv run openreading backends` to see readiness. "Configured" means the backend's install extra
-imports and its declared environment variables resolve. An install extra is a named optional
-dependency group in `pyproject.toml`, so a backend's client library installs only when you ask for
-it. "Configured" never means the vendor accepted the key.
-`uv run openreading backends --check <id>` measures that by calling the vendor, and a vendor with
-no free liveness call reports `configured_unverified` instead of spending your money. After
-`uv sync --all-extras --dev`, with no keys set, you should see this output.
+`uv run openreading backends` to check dependencies and credential sources offline.
+For an [installed CLI](#installed-cli), this checks whether the executable is available.
+Use `uv run openreading backends --check <id>` to check the CLI's sign-in or probe an endpoint.
+A configured backend without a free probe reports `configured_unverified`.
+After `uv sync --all-extras --dev`, with no keys set, you should see this output.
 
 ```
 BACKEND                        TYPE               CONFIGURED  MISSING
@@ -108,8 +106,7 @@ data for its stored symbols.
 
 A table cell reading none means the descriptor sets no value for that field, which is different
 from a value of zero. A required env var has `required: true` in the backend's descriptor (its
-`AdapterDescriptor`). A backend with no required var uses its SDK's own credential chain when
-nothing is set.
+`AdapterDescriptor`). Some SDKs use ambient credentials. Installed CLI profiles rely on the program's own authentication.
 
 Source: `src/openreading/adapters/registry.py` (the `BUILTIN_ADAPTERS` mapping) and each
 `make_adapter(id).descriptor` (`credentials_spec`, `config_spec`, `type`, `runtime.license`,
@@ -387,8 +384,28 @@ You can choose a different profile for each read with `--backend`.
 
 ### Installed CLI
 
-Select Codex CLI or Claude Code CLI and enter the model you use with that program.
-The wizard writes the profile to `openreading.yaml` and offers to check the CLI's sign-in.
+Choose this route when you already use Codex CLI or Claude Code in your terminal.
+OpenReading launches the installed program once per document and passes your instructions and requested fields.
+The program decides how to inspect a private working copy with its configured tools, sandbox and permissions.
+It can contact a model service and spend credits. Review the [security boundary](../../../SECURITY.md#installed-command-line-readers)
+before processing sensitive or untrusted files.
+
+#### Set up a reader
+
+1. Install the program on the machine running OpenReading and sign in there.
+   The executable must be on `PATH`. On Windows, select a native executable because batch shims can invoke a shell.
+2. Run `uv run openreading setup --provider`. Choose the CLI, enter a model ID and confirm a profile name.
+   The wizard writes the profile to `openreading.yaml` and offers a sign-in check.
+3. Select the saved name with `--backend`. For Claude Code, the wizard suggests `claude-code-read`.
+   Enter `claude-read` to match the examples below, or substitute your chosen name in every command.
+   The separate `anthropic-claude` backend uses a hosted API and its own credentials.
+
+| Program in setup | YAML `tool` | Executable | Example profile | Sign-in check |
+|---|---|---|---|---|
+| Codex CLI | `codex` | `codex` | `codex-read` | `codex login status` |
+| Claude Code CLI | `claude-code` | `claude` | `claude-read` | `claude auth status --json` |
+
+You can also add entries under an existing `providers` mapping. Choose model IDs that your account supports.
 
 ```yaml
 version: 1
@@ -396,24 +413,97 @@ providers:
   codex-read:
     kind: local-cli
     tool: codex
-    model: your-codex-model
+    model: gpt-5.4
   claude-read:
     kind: local-cli
     tool: claude-code
-    model: sonnet
+    model: claude-opus-5-5
 ```
 
-For example, `openreading parse examples/bank/rfq_ardent_letter_quote.pdf --backend claude-read --schema rfq`
-asks the installed Claude Code CLI to extract the fields in the RFQ schema.
-The CLI chooses how to read the staged file using your existing tools, permissions and sandbox.
-Its tools can access whatever your installation permits, including other files and external services.
-An extraction returns the final values without a change history or verified source pages.
-OpenReading checks those values against your schema and reports any missing or invalid fields.
+The [complete example](../../../examples/configs/17-installed-cli.yaml) adds a second Claude Code profile named `claude-fable`.
+Switch models per task with `--backend claude-fable`. The CLI receives the value of `model` as its `--model` argument.
+Use a full ID when the version matters. An alias can resolve differently after a program update.
 
-Choose the profile directly or supply `--config ./openreading.yaml` to enable its chain and strategies.
-An exported `OPENREADING_CONFIG` also selects the configuration. Set `allow_http: true` on a profile
-to make it available to authorized callers when you start `openreading serve`.
-The module `openreading.adapters.local_cli.recipes` explains how to register other installed programs.
+| Optional setting | Effect |
+|---|---|
+| `reasoning_effort: high` | Passes the effort to the selected program. Omit it to use that program's default. |
+| `timeout_s: 600` | Gives one document up to 600 seconds. The default is 300 seconds and the range is 1–86400. |
+| `allow_http: true` | Makes the profile available to [the HTTP server](../server/README.md#serve-an-installed-cli-profile) when explicitly configured. The default is off. |
+
+#### Check and run a profile
+
+With the YAML above in the repository root's `openreading.yaml`, list profiles and check one sign-in.
+
+```bash
+uv run openreading backends
+uv run openreading backends --check claude-read
+```
+
+The offline list checks for an executable. A sign-in check starts the program without sending a document.
+Neither check tests model access or document quality. This command starts an actual extraction.
+
+```bash
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf --backend claude-read --schema rfq
+```
+
+Use an explicit `--config PATH` or export `OPENREADING_CONFIG` when a default chain or strategy selects an installed program.
+Discovery alone lets you list the profiles and directly name a reader for a document.
+See [routing and keys](../router/README.md#configured-is-not-reachable) for the difference between selecting and authorizing a backend.
+
+#### Request the fields you need
+
+OpenReading passes one file per session under a neutral filename. For a PDF page selection,
+it copies the selected pages together and includes their original page numbers in the prompt.
+A plain parse asks for Markdown in reading order and derives text from that answer.
+Use `--extract` for general fields or supply a bank name or schema file with `--schema`.
+Add instructions with `--extract "Keep each part number with its quantity breaks"` alongside `--schema rfq`.
+
+OpenReading includes field descriptions in the prompt and keeps its criticality labels for validation.
+When the schema can be represented by the CLI's output constraint, OpenReading also supplies a nullable field structure.
+Codex receives a schema file through `--output-schema`. Claude Code receives JSON through `--json-schema`.
+A complex schema or an oversized schema argument can leave the prompt as the only output instruction.
+The final check still uses the original schema. Missing values stay absent from `typed_fields`.
+
+The answer contains final values without verified source pages or a history of changes across pages.
+Request an array such as `revisions` in a custom schema to preserve several sheet revisions.
+A scalar `revision` holds one value. Inspect [the response fields](../schemas/README.md#what-names-the-producer)
+to distinguish the requested model from any identity the CLI reported.
+
+#### Use the same profile in Python
+
+From the repository root, pass the configuration path explicitly. This example starts a real Codex read.
+
+```python
+import openreading
+
+result = openreading.run(
+    "examples/bank/rfq_ardent_letter_quote.pdf",
+    backend="codex-read",
+    config="examples/configs/17-installed-cli.yaml",
+    extraction_schema={"json_schema": openreading.load_schema("rfq")},
+)
+print(result["backend"]["id"], result["schema_check"]["schema_ref"])
+# codex-read bank:rfq@v1
+```
+
+Use `extraction_schema={}` to request generic fields. Omit the argument altogether for transcription.
+For a folder, see the [batch example](../../../examples/README.md#read-a-mixed-folder-with-an-installed-cli).
+
+#### Troubleshoot an unattended read
+
+| Symptom or error code | What to check |
+|---|---|
+| Unknown profile | Check the profile name and configuration path. A strategy needs an explicitly selected file. |
+| `missing_dependency` or `cli_start_failed` | Check the executable and `PATH` under the account running OpenReading. |
+| `auth_rejected` | Check the installed program's sign-in under that account before trying the document again. |
+| `permission_denied` | Inspect the CLI's tool permissions and sandbox. The read cannot pause for approval. |
+| `model_error` or `rate_limited` | Check model access or wait for the provider's usage limit to reset. |
+| `timeout` | Check `timeout_s` or set a deadline for one direct read with `--deadline`. |
+| `cli_failed` or `backend_validation` | Check the program version and output format. Check `status.state` for partial extraction results. |
+
+The [bundled recipes](local_cli/recipes.yaml) supply command arguments. To register another program,
+export `OPENREADING_CLI_RECIPES` with the absolute path to a trusted YAML file. See `python -m pydoc openreading.adapters.local_cli.recipes`
+for a complete entry and its input and output contract.
 
 ### Model endpoint
 

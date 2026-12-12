@@ -1,7 +1,7 @@
 # Commented `openreading.yaml` examples
 
-Choose a complete configuration, run it unchanged, then edit the comments' suggested controls.
-The numbered files progress from one default parser to composed workflows with routing and parallel execution.
+Choose a complete configuration and check its destination before running it on your documents.
+For an installed Codex or Claude Code CLI, start with [example 17](#choose-an-installed-cli-and-model).
 
 A backend is one document parser. A strategy is a named recipe for selecting and combining backends.
 A gate is a result check that decides whether another attempt is needed.
@@ -28,6 +28,37 @@ Each file stands alone. You do not need to combine earlier files or fill in miss
 | [14-sampled-shadow.yaml](14-sampled-shadow.yaml) | Audit a deterministic sample without replacing the selected result | Local, with sampled hosted work |
 | [15-page-escalation.yaml](15-page-escalation.yaml) | Escalate deficient pages and understand capability fallback | Local |
 | [16-composed-workflow.yaml](16-composed-workflow.yaml) | Combine routing, reusable checks, and a hosted comparison | Local, then hosted |
+| [17-installed-cli.yaml](17-installed-cli.yaml) | Select Codex, Claude Code or another model by profile name | Installed CLI and its configured services |
+
+## Choose an installed CLI and model
+
+Run these commands from the repository root. The first checks YAML and the second lists available profiles.
+Neither command starts a document read.
+
+```bash
+config=examples/configs/17-installed-cli.yaml
+uv run openreading strategy validate --config "$config"
+OPENREADING_CONFIG="$config" uv run openreading backends
+```
+
+Use a model your account can access. Each row below selects a profile from the example file.
+
+| Pass to `--backend` | Installed command | Example model |
+|---|---|---|
+| `codex-read` | `codex` | `gpt-5.4` |
+| `claude-read` | `claude` | `claude-opus-5-5` |
+| `claude-fable` | `claude` | `claude-fable-5-2` |
+
+To change models for a task, select another profile and keep the same input and schema.
+This command uses your Claude Code sign-in and can consume credits without an interactive prompt.
+
+```bash
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend claude-fable --schema rfq
+```
+
+The example keeps PyMuPDF as the default backend. Each CLI profile needs its own explicit selection here.
+For setup and sign-in checks, see [Installed CLI](../../src/openreading/adapters/README.md#installed-cli).
 
 ## Run one
 
@@ -63,7 +94,8 @@ Follow the [local setup walkthrough](../../src/openreading/adapters/README.md#lo
 Use the [backend catalog](../../src/openreading/adapters/README.md) for hosted extras, variables, and setup links.
 Each backend reads the formats its descriptor claims. A configured name does not expand those capabilities.
 
-Local examples need no vendor credentials. Hosted examples can upload documents and incur charges whenever their hosted steps execute.
+Examples marked Local in the table need no vendor credentials. Installed CLIs use their own sign-in.
+Hosted examples can upload documents and incur charges whenever their hosted steps execute.
 Put credentials in the environment or your `.env` file, never in these YAML files or source control.
 Validation checks configuration, not credentials, connectivity, provider behavior, or your permission to send a document.
 

@@ -7,6 +7,13 @@ sandbox. Its tools can reach everything that installation permits, including
 other files and external services. A private copy protects the original from
 ordinary edits. It gives the reader a working directory, without confining it.
 
+The document deadline covers the version probe and the noninteractive read.
+A timeout stops the process tree. On failure, OpenReading checks stderr and
+recognized error fields for sign-in, permission, usage and model problems.
+Agent messages can quote documents, so only error events contribute from stdout.
+A failure without a recognized cause becomes `cli_failed`. Error messages omit
+the original streams because either can contain credentials or document text.
+
 Environment variables this module reads
 --------------------------------------
 PATH locates each bundled command. Child programs inherit the operator's exported

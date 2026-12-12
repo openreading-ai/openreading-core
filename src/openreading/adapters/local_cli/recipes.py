@@ -12,6 +12,12 @@ Markdown or JSON object on stdout can use this entry:
       args: [read, --model, '{model}']
       effort_args: [--effort, '{effort}']
 
+Give the recipe a unique tool name such as `office-reader`. The bundled names
+`codex` and `claude-code` are reserved. Set `tool: office-reader` in a
+`kind: local-cli` profile and choose a model there. Use an absolute executable
+path and keep `{model}` as its own argument. The default transport reads the
+final answer from standard output. Send diagnostics to standard error.
+
 The prompt names the staged document relative to the program's working directory.
 An operator who registers a program also chooses its sandbox and authentication.
 """

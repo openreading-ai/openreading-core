@@ -203,6 +203,26 @@ is not one it reads.
 
 ## Recipes
 
+### Run an installed CLI on a document
+
+Use `uv run openreading setup --provider` to save a model under a backend name.
+The [installed CLI guide](../adapters/README.md#installed-cli) explains sign-in, permissions and usage charges.
+These commands use the [example configuration](../../../examples/configs/17-installed-cli.yaml) from the repository root.
+Choose one command after confirming its model is available to your account.
+
+```bash
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend codex-read > transcript.json
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend claude-read \
+  --schema rfq --extract "Keep quantity breaks with their part numbers" > fields.json
+```
+
+Read `.document.markdown` in the transcription and `.typed_fields.line_items.value` in the extraction.
+Without `--schema`, `--extract` requests generic fields. See [batch runs](../batch/README.md#recipes) for folders.
+
+### More shell recipes
+
 **Gate a CI job on a parse.**
 ```bash
 uv run openreading parse sample.pdf --backend pymupdf 2>/dev/null | jq -e '.status.state == "succeeded"' > /dev/null && echo "parse ok"
@@ -335,6 +355,10 @@ A directly named built-in gets 120 seconds per document by default. A natively d
 An OpenAI-compatible provider profile allows 300 seconds per chat call by default, and its `timeout_s`
 key changes that. An explicit document deadline replaces the limit and bounds all its calls together. If time runs out between parse pages, completed pages are returned
 with `status.state` set to `partial` and an `output_truncated` warning.
+An installed CLI profile has one 300 second budget per document by default.
+Set `timeout_s` on the profile, or use `--deadline` for one directly named single-document run.
+A CLI timeout ends the session. A retry can use the account again.
+
 Within its retry budget the router retries a backend that returned a retryable
 error, waiting 500 milliseconds and doubling to a 30 second ceiling. A backend that names its own
 `retry_after` wins whenever its value is larger. The bound is the deadline rather than an attempt

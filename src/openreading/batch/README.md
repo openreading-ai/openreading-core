@@ -282,6 +282,15 @@ Run `uv run openreading parse https://example.com/loan.pdf corpus/ extra/w2.png 
 A URL passes through to its item as `document.url`, with no `sha256` at intake. Hidden files and
 symlinks inside a directory are skipped.
 
+**Run an installed CLI on a folder.** The [mixed folder example](../../../examples/README.md#read-a-mixed-folder-with-an-installed-cli)
+uses the same schema for all selected files. Each file gets a separate session using the program's account.
+OpenReading passes each file separately, so information from one document does not carry into the next request.
+Keep the default `--jobs 1` for serial reads. Increasing concurrency starts more sessions at once.
+
+Use a quoted glob to avoid processing answer keys or configuration files alongside the documents.
+A reader can spend credits on every attempt. Inspect each `items[].error` and `items[].response.status`
+before retrying a failed subset. Files saved with `--save-dir` retain relative paths.
+
 **Use a hosted backend's native batch.** (shape shown, not run)
 With a hosted key, `--backend anthropic-claude` over a directory sends one vendor batch job, and
 each item reports `"transport": "native"`. `--deadline SECONDS` overrides its one-hour wait.

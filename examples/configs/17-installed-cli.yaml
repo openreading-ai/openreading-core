@@ -1,0 +1,39 @@
+# Pick a signed-in command and model by naming a profile on each run.
+# Use a model ID your CLI accepts. The IDs below are examples, and access varies by account.
+# Install the program you plan to use and sign in before running a document.
+# The program can contact its provider, spend credits and use its configured tools.
+#
+# Check the configuration without sending a document from the repository root.
+# openreading strategy validate --config examples/configs/17-installed-cli.yaml
+#
+# Choose one of these reads. Each command starts a real session with that CLI.
+# openreading parse examples/bank/rfq_ardent_letter_quote.pdf --backend codex-read \
+#   --config examples/configs/17-installed-cli.yaml --extract
+# openreading parse examples/bank/drawing_mounting_bracket_asme.pdf --backend claude-read \
+#   --config examples/configs/17-installed-cli.yaml --schema drawing_title_block
+version: 1
+
+providers:
+  codex-read:
+    kind: local-cli
+    tool: codex
+    model: gpt-5.4
+
+  claude-read:
+    kind: local-cli
+    tool: claude-code
+    model: claude-opus-5-5
+    # Uncomment either setting to override the CLI effort or the 300 second document timeout.
+    # reasoning_effort: high
+    # timeout_s: 600
+
+  # Select this second Claude Code profile with --backend claude-fable on a different task.
+  claude-fable:
+    kind: local-cli
+    tool: claude-code
+    model: claude-fable-5-2
+
+# This default keeps unnamed reads on PyMuPDF until you deliberately change the chain.
+# See the server guide before enabling allow_http on an individual profile.
+policy:
+  backends: [pymupdf]

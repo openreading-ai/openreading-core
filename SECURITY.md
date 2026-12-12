@@ -19,8 +19,8 @@ progress. To be credited in the advisory, say so and give the name to use.
 ## What this software protects, and what it does not
 
 OpenReading runs on the machine where you start it and sends documents to the backends you name.
-A backend is one document-reading engine, either local code or an HTTP service. You choose the
-backend or configure `policy.backends` as the default chain. The router does not verify vendor
+A backend is a reader such as a library, an installed command or an HTTP service.
+Choose a backend or set the default chain with `policy.backends`. The router does not verify vendor
 contracts, data residency, retention, or training practices. Review your agreements before naming
 a hosted backend for regulated data. The [router guide](src/openreading/router/README.md) explains
 default and explicit backend selection.
@@ -31,7 +31,7 @@ Backend keys come from shell exports, a loaded dotenv file, or the OS keychain, 
 `openreading keys set`, `keys import`, and `setup` save declared secrets in the keychain.
 The CLI can reuse them across projects. HTTP and MCP launchers require `--keychain` to read them.
 Python callers opt in with `keychain=True`. Cached keychain values stay in process memory.
-A provider profile's saved key is bound to its endpoint origin. Run `openreading help keys` for
+An endpoint profile's saved key is bound to its endpoint origin. Run `openreading help keys` for
 the rules on using saved keys with dotenv endpoints. The proxy and certificate variables ignored
 during dotenv loading are listed in [`.env.example`](.env.example).
 Some provider SDKs also use ambient credentials, such as AWS profiles or Google ADC. Request bodies
@@ -96,10 +96,32 @@ Several paths are easy to miss when reading a single page:
   party. One backend declares `vendor` today, `anthropic-claude`, whose probe lists models and
   sends no document content.
 - **`backend_raw`.** An envelope is the JSON response every backend returns. The vendor's own
-  response body rides back inside it untouched. So whatever the vendor echoes travels into every
-  saved file, batch result, comparison input, and ledger blob.
+  response can include document content. Installed CLI profiles return the final answer and selected
+  run metadata in this channel. Protect saved responses, batch results, comparison inputs and ledger blobs.
   [JSON Schemas](src/openreading/schemas/README.md) says what it holds, where it ends up, and how
   to drop it.
+
+### Installed command-line readers
+
+A `local-cli` profile runs Codex or Claude Code under the account that started OpenReading.
+The program uses its own sign-in, tools, hooks, sandbox and network settings.
+It may send document content to external services or spend credits without an interactive prompt.
+Review the installation and its permissions before giving it documents from an untrusted source.
+
+OpenReading stages a private copy of each input and removes its temporary directory after the read.
+The working directory does not restrict what the program can reach or erase the program's own logs and caches.
+The child inherits exported variables except OpenReading settings and values loaded by OpenReading from dotenv.
+Keep secrets out of model names, schemas and recipe arguments. For example, Claude Code receives a schema
+as a command argument that other processes may see.
+
+OpenReading launches the executable directly and refuses Windows `.cmd` and `.bat` shims.
+Check the executable on `PATH` and treat any custom recipe file as executable configuration.
+Only export `OPENREADING_CLI_RECIPES` with an absolute path to a file you trust.
+
+Discovering a project file permits listing its profiles. Name an installed reader explicitly or select
+a trusted configuration for a chain or strategy. For HTTP, opt in per profile with `allow_http: true`.
+[Restrict access to trusted callers](src/openreading/server/README.md#serve-an-installed-cli-profile)
+because their documents run under the server operator's account.
 
 ### What each surface writes to disk, and what deletes it
 

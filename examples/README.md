@@ -127,12 +127,12 @@ milliseconds.
 
 ## The schema bank examples
 
-The `bank/` folder holds one synthetic document for each schema in the schema bank, and the record
-a correct reading of that document produces. An expected record is the answer key a test checks
+The schema bank supplies named sets of fields that OpenReading can request from a reader.
+The `bank/` folder contains example documents and expected records, including records for the January statement above. An expected record is the answer key a test checks
 the schema against. `tests/test_schema_bank.py` validates each record against its bank schema
-offline, so a schema that rejects its own proof document fails `make verify`. The keyed
-`tests/test_schema_bank_live.py` sends each document to every backend that claims schema
-extraction. Run `openreading schema list` to see the bank.
+offline, so a schema that rejects its own proof document fails `make verify`.
+The [installed CLI live tests](../tests/test_local_cli_live.py) exercise the examples with an explicitly chosen model.
+Run `openreading schema list` to see the bank.
 
 | File | Pages | What it is | Proves |
 |---|---|---|---|
@@ -163,7 +163,7 @@ Parse one document with one backend:
 uv run openreading parse examples/john_smith_1000_2026_01.pdf --backend pymupdf > pymupdf.json
 ```
 
-Every command on this page prints one or two notices on stderr from PyMuPDF itself, a `fitz`
+The PyMuPDF command can print one or two notices on stderr, a `fitz`
 deprecation warning and a suggestion to use `pymupdf_layout`. Both are PyMuPDF's advice rather
 than errors, and neither reaches the JSON. The command above sends stdout to a file, so those
 notices are all you see. Confirm the run with `jq -r .status.state pymupdf.json`, which prints
@@ -178,6 +178,32 @@ uv run openreading parse 'examples/*.pdf' --backend pymupdf > batch.json
 Inside `batch.json`, `summary` records `"total": 5, "succeeded": 5, "failed": 0`.
 The glob excludes this README and the YAML examples. Passing `examples/` instead recursively
 includes those supporting files, and unsupported formats become failed items in a partial batch.
+
+## Read a mixed folder with an installed CLI
+
+Use the [installed CLI example](configs/17-installed-cli.yaml) after signing in and checking the model ID.
+Each file starts a separate session that can send data to the provider and incur charges.
+A quoted glob limits this example to the three PDFs and leaves their expected JSON records out.
+
+```bash
+uv run openreading parse 'examples/bank/*.pdf' \
+  --config examples/configs/17-installed-cli.yaml --backend claude-read \
+  --extract --save-dir results > batch.json
+jq '.summary, (.items[] | {file: .source.relpath, state, error})' batch.json
+```
+
+Replace the glob with a folder path to include subfolders. Keep results outside the input folder to avoid reading them again.
+Use `--backend codex-read` for the same task with Codex. The [batch guide](../src/openreading/batch/README.md)
+explains per-file failures and the default limit of 200 inputs.
+
+With `--extract`, every input uses the generic schema. For detailed line items, select the RFQ alone
+and request its named schema. The expected part numbers are `55335-053` and `69669-025`.
+
+```bash
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend codex-read --schema rfq > quote.json
+jq '.typed_fields.line_items.value[] | {part_number, quantities}' quote.json
+```
 
 Your own test documents belong in `samples/` at the clone root, which is gitignored for that
 purpose. `scripts/batch_demo.sh` reads that folder by default, and a path argument such as

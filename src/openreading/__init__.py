@@ -1,16 +1,13 @@
 """OpenReading: one unified API for document processing.
 
-One request shape, one response schema over 15 backends (hosted APIs, OSS libraries, an OCR
-binary, self-hosted models) so a caller swaps `backend` from `pymupdf` to `reducto` to
-`aws-textract` and nothing else changes. You bring your own key, so the charges land on your own
-account. Two backends run with no key and no setup, `pymupdf` and `tesseract`. `docling` and
-`qwen-vl` also stay on your own hardware, once you run the service yourself and point
-`DOCLING_SERVE_URL` or `QWEN_VL_ENDPOINT` at it.
+One request and response format covers local libraries, hosted APIs, self-hosted models and installed CLIs.
+A backend is the reader you select by name, such as `pymupdf` or a configured `codex-read` profile.
+PyMuPDF and Tesseract process documents on your machine. An installed CLI may contact its model provider.
+Each program uses its own permissions and sign-in, so review the destination before sending sensitive documents.
 
-This docstring is the self-contained briefing for anyone, human or agent, USING the library. Every
-backend id, flag and JSON shape below is taken from the vendored schemas
-(`openreading/schemas/*.json`, the source of truth). Do not invent others. An agent EXTENDING
-the library (a new backend) reads the `openreading.adapters` docstring (`src/openreading/adapters/__init__.py`) instead.
+Use `openreading backends` to discover built-in IDs and configured profile names.
+Check command flags with `openreading <command> --help` and JSON shapes in `openreading/schemas/`.
+To add support for a new reader, start with the `openreading.adapters` docstring.
 
 Paths beginning `internal/` name a PRIVATE company repository that a reader of this package does
 not have, and so do decision ids of the form `BL-*`, `AC-*` and `D-v*`. They are maintainer
@@ -87,6 +84,36 @@ it whenever a guide asks for `sample.pdf`:
 
     from openreading.testing.sample_pdf import build_sample_pdf
     open("sample.pdf", "wb").write(build_sample_pdf())
+
+Installed Codex and Claude Code CLIs
+===================================
+Run `openreading setup --provider` to pair an installed program with a model under a backend name.
+Use `codex` or `claude-code` for the YAML `tool`. The executable names are `codex` and `claude`.
+Choose the profile name as `backend`. The program decides how to inspect each supplied document.
+The following example starts a real Claude Code session using the repository's sample configuration.
+
+    import openreading
+    reply = openreading.run(
+        "examples/bank/rfq_ardent_letter_quote.pdf",
+        backend="claude-read",
+        config="examples/configs/17-installed-cli.yaml",
+        extraction_schema={"json_schema": openreading.load_schema("rfq")},
+    )
+    print(reply["backend"]["id"], reply["schema_check"]["schema_ref"])
+
+Use `extraction_schema={}` for generic fields or omit it for Markdown and text.
+For a folder, pass a list of sources. Each file gets a separate session and the same schema.
+
+    import openreading
+    batch = openreading.run_batch(
+        ["examples/bank/*.pdf"],
+        backend="claude-read",
+        config="examples/configs/17-installed-cli.yaml",
+        extraction_schema={},
+    )
+    print(batch["summary"]["succeeded"])
+
+The program can spend credits on every read. See `openreading.adapters.local_cli` for output limits.
 
 Recipes (copy-paste)
 ====================
@@ -259,14 +286,14 @@ from a source + flags; you construct it by hand only for the server. Extra keywo
 
 Backends
 ========
-`openreading backends` is the live readiness check. `key` = the primary env var (some hosted
-backends need more than one; `OPENREADING_<SLUG>_<KEY>` overrides the service-native name). Its
-MISSING column is not a complete provisioning source: `anthropic-claude` and `aws-textract` print
-`-` there even when unconfigured, so read the table below for those two, or attempt a parse and
-read the error, which does name the variable.
+`openreading backends` checks local availability and includes profiles from the selected configuration.
+For a CLI profile, `backends --check NAME` checks the installed program's sign-in without submitting a document.
+The examples below include built-in IDs and a profile placeholder. Read the adapter catalog for the full list.
 
-    id                            type               key (primary env var)
+    id                            type               credentials or executable
                                                        input formats
+    <local-cli profile>           framework_loader   codex or claude on PATH
+                                                       formats the installed reader accepts
     pymupdf                       oss_library        - (local)
                                                        pdf xps epub mobi cbz svg
     tesseract                     oss_library        - (local; needs the `tesseract` binary)
@@ -302,9 +329,8 @@ Batch & corpus shapes
 =====================
 `batch-result.v0.2`: `{schema_version, status{state: succeeded|partial|failed}, items[],
 summary, warnings?}`. `items[i]` = `{source{relpath, filename, format, sha256, ..}, state:
-succeeded|failed|skipped, response? (a full response.v0.4), error?{code, message},
-transport: platform|native|null. That is null
-on a `skipped` item, which never ran}`. `summary` =
+succeeded|failed, response? (a full response.v0.4), error?{code, message},
+transport?: platform|native}`. `summary` =
 `{total, succeeded, failed, duration_ms, pages_processed, backends{id: count}}`. Batch status: `succeeded` (>=1 ok, 0 failed) / `partial` (some of each) /
 `failed` (0 succeeded).
 

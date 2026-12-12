@@ -2,9 +2,21 @@
 
 A backend is a reader that accepts the request described in openreading.types.
 Use openreading setup --provider to select Codex or Claude Code and its model.
-Each request gives the CLI one private copy, the task and the extraction schema.
+Each request gives the CLI a private copy, the task and any requested schema.
 The CLI chooses how to inspect the file and resolve changes across pages.
 A batch keeps one response per input. The CLI may contact its model service.
+
+Use the profile name as the backend ID. For example, a profile named
+`claude-read` with `tool: claude-code` starts the `claude` program on PATH.
+The `codex` tool starts the `codex` program. Both take the profile's model
+as one argument. The CLI can contact its provider and spend account credits.
+
+The prompt carries the requested schema without OpenReading's criticality
+labels. For supported shapes, Codex reads a schema file and Claude Code
+receives a JSON argument. Nullable properties let readers report missing
+evidence. The original schema remains authoritative when validation runs.
+The generic schema applies to every input when extraction requests no schema.
+Document type is one possible output field. It does not select another schema.
 
 Parsing returns Markdown and derived text. Extraction returns the final field
 values, including nested objects and arrays. OpenReading reports unavailable
@@ -12,6 +24,11 @@ field citations when requested. The reader supplies a final record without a
 page-by-page change history or supersession warnings. The shared finalizer
 checks it against the original schema. Malformed answers produce a partial
 result with a validation error. The CLI manages its own authentication.
+
+When requested, backend_raw.payload records requested_model and cli_version.
+The model field is available when the terminal output identifies one model.
+The requested name fills backend.version when the CLI omits its model.
+Model aliases and accounts can change, so repeated reads skip the cache.
 
 See openreading.adapters.local_cli.runner for the sandbox boundary and
 openreading.adapters.local_cli.recipes for operator-defined programs.

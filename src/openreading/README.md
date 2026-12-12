@@ -2,23 +2,15 @@
 
 <sub>Docs home · [The command line →](cli/README.md)</sub>
 
-> **In one sentence.** OpenReading runs your documents through the backends your rules allow, and
-> returns one JSON shape whichever backend did the work, so switching, comparing, or routing between
-> backends never changes the code downstream.
+> OpenReading returns one JSON structure for each document, whichever reader you select.
 
 ## What OpenReading is
 
-You have a folder of documents and more than one parser that could read them. A local library
-handles documents made by software well, a hosted API reads scanned pages better, and each returns
-its own JSON shape. When two parsers disagree on an invoice total, nothing shows you which fields
-differ. Some documents carry data that only certain vendors may see, and nothing tracks that for
-you.
-
-OpenReading solves those problems with one request shape and one response shape over every parser. A
-backend is one parser, whether a local library, a hosted API, or a self-hosted model you run. Every
-backend returns the same JSON document, called the envelope, so you write the code that reads it
-once. For example, `openreading parse sample.pdf --backend pymupdf` and the same command with
-`--backend tesseract` print envelopes with identical field names.
+A backend is a reader such as a library, hosted API, self-hosted model or installed command.
+OpenReading wraps each reader's answer in a common JSON structure called the response envelope.
+For example, `openreading parse sample.pdf --backend pymupdf` and the same command with
+`--backend tesseract` print envelopes with the same field names.
+You can compare the two results to find differences such as a misread invoice total.
 
 A channel is one kind of output inside the envelope, such as plain text, tables, or per-block
 confidence. When a backend cannot produce a channel, the envelope leaves it out rather than
@@ -26,15 +18,14 @@ inventing a value. `channel_provenance` lists the channels this run did produce.
 entry names some of those gaps and not others, so read provenance rather than waiting for a warning
 ([The channel contract](derive/README.md#which-signal-to-trust-when-a-channel-is-missing)).
 
-A backend policy is the caller's ordered default chain for requests that name no backend. The
-router is the step that picks a backend for each request. It applies that policy before anything
-runs, and no later step, fallback, or setting can bring a dropped backend back.
+A backend policy lists the readers to try in order when a request names none.
+An explicit backend runs directly. HTTP caller scopes restrict both forms of selection.
 
-To follow the guides you need the install from the [root README](../../README.md) and the
-`sample.pdf` it builds. Every guide runs offline with the `pymupdf` and `tesseract` backends, and a
-step that needs a hosted key says so in place. OpenReading has three surfaces, meaning three ways
-to call the same engine: the command line, the Python API, and the HTTP server. An agent uses those
-same surfaces today, and a native tool surface is [not built](#not-built-yet).
+Start with the [installation instructions](../../README.md#install). The offline walkthroughs use local parsers.
+Examples using an installed CLI may contact its model provider even when OpenReading runs on your laptop.
+
+The CLI, Python API and HTTP server share the same request and response schemas.
+Agents can also use [MCP tools](mcp_server/README.md) for the fixed local document workflow.
 
 | Job | CLI `openreading …` | API (Python `openreading.*`; HTTP `openreading serve`) | Agent branches on |
 |---|---|---|---|
@@ -125,14 +116,15 @@ The table below tells you which guide answers which need and how long each takes
 | You want to… | Guide | Read time |
 |---|---|---|
 | set up local OCR, language data, and Docling models | [Local setup](adapters/README.md#local-setup-walkthrough), or `uv run openreading help local-ocr` | 10 min |
-| set up an installed CLI or model endpoint and inspect credential sources | [Provider profiles](adapters/README.md#provider-profiles), `openreading help setup`, and `openreading help keys` | 5 min |
+| use Codex or Claude Code on one document or a folder | [Agent instructions](#invoke-it), [example YAML](../../examples/configs/17-installed-cli.yaml), [CLI profiles](adapters/README.md#installed-cli) | 5 min |
+| set up a model endpoint and inspect credential sources | [Provider profiles](adapters/README.md#provider-profiles), `openreading help setup`, and `openreading help keys` | 5 min |
 | retrieve retained local evidence through an agent | [MCP tools](mcp_server/README.md) | 5 min |
 | inspect source spans and retained files | [Artifacts](artifacts/README.md) | 5 min |
 | know what this is, where to go next, and how an agent uses it | this page | 10 min |
 | understand and consume the response JSON across backends | [Response guide](schemas/README.md#understanding-the-response-json), or `uv run openreading help response` | 10 min |
 | script it from a shell or CI: stdout, exit codes, `.env` | [The command line](cli/README.md) | 10 min |
 | look up one CLI chapter without leaving the terminal | `uv run openreading help` lists the topics; `uv run openreading help batch` prints one | look up as needed |
-| pick a backend under a policy, see why one was dropped, bring a key | [Routing and keys](router/README.md) | 10 min |
+| inspect the default chain, choose a backend and check its credentials | [Routing and keys](router/README.md) | 10 min |
 | run backends in cascades or races under gates, then explain or replay the trace | [Strategies](strategies/README.md) | 20 min |
 | pick a gate threshold from documents you labeled, instead of guessing | [Strategies, step 8](strategies/README.md#8-ask-for-thresholds-from-a-sample) | 8 min |
 | find **where** two backends disagree on your documents, when you have no labels to judge with | [Compare](comparison/README.md) | 15 min |
@@ -158,22 +150,23 @@ than an alphabet: the front door, then this page, then one guide per surface, th
 pages you look things up in. Each guide stands alone and carries its own `See also` line, so
 reading them out of order costs nothing.
 
-| File | Guide | What is in it | Lines |
-|---|---|---|---|
-| [`README.md`](../../README.md) | The front door | Install, the four walkthroughs (parse, compare, route, strategy), and what this is not. | 529 |
-| [`src/openreading/README.md`](README.md) | Docs home | This page. The map above, plus how an agent drives the engine. | 434 |
-| [`src/openreading/cli/README.md`](cli/README.md) | The command line | One JSON envelope on stdout, everything else on stderr, and an exit code a script can branch on. | 454 |
-| [`src/openreading/router/README.md`](router/README.md) | Routing and keys | How a policy sets the default chain, why entries may be absent, and how to write `policy:`. | 568 |
-| [`src/openreading/strategies/README.md`](strategies/README.md) | Strategies | Cascades, races and gates in `openreading.yaml`, and the trace each run leaves. | 743 |
-| [`src/openreading/batch/README.md`](batch/README.md) | Batch runs | A folder, a glob or several files as one `batch-result` envelope. | 400 |
-| [`src/openreading/comparison/README.md`](comparison/README.md) | Compare | Where two backends disagree on one document, as a verdict plus findings. | 402 |
-| [`src/openreading/evals/README.md`](evals/README.md) | Evals | Public benchmarks, and ranking backends on documents you labeled. | 713 |
-| [`src/openreading/ledger/README.md`](ledger/README.md) | The run ledger | Resume after an interruption and replay completed work offline. | 410 |
-| [`src/openreading/server/README.md`](server/README.md) | The HTTP server | `openreading serve`: the same engine behind a local HTTP API that takes JSON or a file upload, with bearer auth. | 600 |
-| [`src/openreading/adapters/README.md`](adapters/README.md) | Backend adapters | The catalog: each backend's formats, variables, and runtime requirements. | 378 |
-| [`src/openreading/schemas/README.md`](schemas/README.md) | JSON Schemas | The contract every surface speaks, and how a version is cut. | 401 |
-| [`src/openreading/derive/README.md`](derive/README.md) | The channel contract | Why a field is absent rather than wrong, and who computed it. | 280 |
-| [`examples/README.md`](../../examples/README.md) | Example documents | The two synthetic bank statements the guides parse, and where they came from. | 96 |
+| File | Guide | What is in it |
+|---|---|---|
+| [`README.md`](../../README.md) | The front door | Installation, first reads and choosing a backend. |
+| [`src/openreading/README.md`](README.md) | Docs home | This page. The map above, plus how an agent drives the engine. |
+| [`src/openreading/cli/README.md`](cli/README.md) | The command line | One JSON envelope on stdout, everything else on stderr, and an exit code a script can branch on. |
+| [`src/openreading/router/README.md`](router/README.md) | Routing and keys | How a policy sets the default chain, why entries may be absent, and how to write `policy:`. |
+| [`src/openreading/strategies/README.md`](strategies/README.md) | Strategies | Cascades, races and gates in `openreading.yaml`, and the trace each run leaves. |
+| [`src/openreading/batch/README.md`](batch/README.md) | Batch runs | A folder, a glob or several files as one `batch-result` envelope. |
+| [`src/openreading/comparison/README.md`](comparison/README.md) | Compare | Where two backends disagree on one document, as a verdict plus findings. |
+| [`src/openreading/evals/README.md`](evals/README.md) | Evals | Public benchmarks, and ranking backends on documents you labeled. |
+| [`src/openreading/ledger/README.md`](ledger/README.md) | The run ledger | Resume after an interruption and replay completed work offline. |
+| [`src/openreading/server/README.md`](server/README.md) | The HTTP server | `openreading serve`: the same engine behind a local HTTP API that takes JSON or a file upload, with bearer auth. |
+| [`src/openreading/adapters/README.md`](adapters/README.md) | Backend adapters | The catalog: each backend's formats, variables, and runtime requirements. |
+| [`src/openreading/schemas/README.md`](schemas/README.md) | JSON Schemas | The contract every surface speaks, and how a version is cut. |
+| [`src/openreading/derive/README.md`](derive/README.md) | The channel contract | Why a field is absent rather than wrong, and who computed it. |
+| [`examples/README.md`](../../examples/README.md) | Example documents | Synthetic documents, expected records and a mixed folder example. |
+| [`examples/configs/README.md`](../../examples/configs/README.md) | Example configurations | Complete files for backend selection, strategies and installed CLI profiles. |
 
 Three more files sit at the repository root and are not guides. [`SECURITY.md`](../../SECURITY.md)
 states the package's security boundaries and is the page to read before approving it for
@@ -189,7 +182,7 @@ surfaces.
 
 The Next arrow at the top and bottom of every guide follows this table's order.
 
-The nine subsystem guides share one section order: what it gives you, mental model, walkthrough,
+The subsystem guides share one section order covering what it gives you, mental model, walkthrough,
 recipes, how it decides, reference, not built yet, see also. The command line and the HTTP server
 add an Operations section to that order. [JSON Schemas](schemas/README.md) and [Backend
 adapters](adapters/README.md) are lookup pages rather than walkthroughs, so they are organized as
@@ -209,11 +202,25 @@ Everything an agent needs to act (succeed, retry, escalate, reject) is a typed f
 
 ### Invoke it
 
-`uv run openreading backends` is how an agent learns which backends are usable. Its `CONFIGURED`
-column is reliable. Its `MISSING` column is not a complete provisioning source. For
-`anthropic-claude` and `aws-textract` it stays `-` even when they are unconfigured, so for those
-two it names nothing to provision. The only way to discover their requirement is to attempt a
-parse and read the error, which names the variable.
+List configured readers with `uv run openreading backends`. An installed CLI profile appears by its configured name.
+For example, the [sample configuration](../../examples/configs/17-installed-cli.yaml) defines `codex-read` and `claude-read`.
+The profile name selects a program and model. The program uses its own sign-in and can send content to its provider.
+
+```bash
+OPENREADING_CONFIG=examples/configs/17-installed-cli.yaml uv run openreading backends
+OPENREADING_CONFIG=examples/configs/17-installed-cli.yaml uv run openreading backends --check codex-read
+```
+
+The first command checks local availability. The second checks sign-in without passing a document.
+Use `parse --backend NAME --config PATH` for a direct read or pass the same path to Python as `config=`.
+Choose the output independently of the model.
+
+- Omit extraction options for transcription. Consume `document.markdown` or `document.text`.
+- Use `--extract` for unknown inputs. The model can name the document type within the generic schema.
+- Use `--schema drawing_title_block` for a defined set of fields. Inspect `typed_fields` and `schema_check`.
+  A valid result can still contain a transcription error. Verify important values against the source.
+- A folder yields one response or error per file. Inspect `items[].state` and each returned `response.status.state`.
+  See [the mixed folder example](../../examples/README.md#read-a-mixed-folder-with-an-installed-cli).
 
 From a shell, the exit code is the first branch. `3` means it cannot run, and stderr says why:
 
@@ -225,26 +232,15 @@ uv run openreading parse sample.pdf --backend reducto > out.json; echo "exit=$?"
 exit=3
 ```
 
-`parse --backend <id>` names one backend directly, and the `policy:` block of your
-`openreading.yaml` gates it like everything else. `route` prints that plan without running
-anything. [Routing and keys](router/README.md) covers both. The single-document form, run for
-real:
+To inspect a default chain before sending a document, run `route` without `--run`.
+[Routing and keys](router/README.md) explains why the chain does not limit a directly named backend.
 
 ```bash
-cat > openreading.yaml <<'YAML'
-version: 1
-policy:
-YAML
-uv run openreading route sample.pdf --run
+uv run openreading route examples/john_smith_1000_2026_01.pdf \
+  --config examples/configs/17-installed-cli.yaml
 ```
-```json
-{ "chosen": "pymupdf",
-  "fallbacks": ["docling", "azure-document-intelligence", "google-document-ai", "tesseract", "qwen-vl", "anthropic-claude"],
-  "dropped": {},
-               "…": "6 more" },
-  "terminal_reason": null,
-  "result": { "schema_version": "0.4", "status": { "state": "succeeded" }, "backend": { "id": "pymupdf", … } } }
-```
+
+The example defaults to `pymupdf`. Selecting `--backend claude-read` on a parse uses Claude Code directly.
 
 From Python, `run()` returns the envelope as a dict. `POST /v1/parse` returns the same envelope
 over HTTP ([The HTTP server](server/README.md)). This run uses the `offline_first` preset, a
@@ -287,10 +283,10 @@ table.
 | a rung gated and a later one answered | exit `0`, warning `quality_escalated` / `fallback_used` | same dict | `200` | consume, and log the trail. Unattended, alert on it: a permanent host fault looks like a one-off blip |
 | some channels or pages missing | exit `0`, `status.state` `partial` | same dict | `200` | consume what is present. `warnings[]` names what is missing |
 | this backend has no confidence to give | exit `0`, warning `confidence_unavailable` | same dict | `200` | do not gate on a number that is not there |
-| the allow-list permits no registered backend | exit `3` from a `parse` run. `route` prints the empty chain and exits `4` | `ScopeRefused` | `403`, `error.category` `scope_denied` | widen `policy.backends`, or name a backend the list contains. **Never retry**, because nothing about a retry changes the answer |
-| rate limit or deadline exhausted | exit `3` | `RetryableError` | `504`, `error.category` `retryable_exhausted` | retry later with backoff. Same CLI exit code as the row above, opposite action |
+| the allow-list permits no registered backend | exit `3` from a `parse` run. `route` prints the empty chain and exits `4` | `ScopeRefused` | `403`, `error.category` `scope_denied` | inspect the default chain and the caller's HTTP scope before retrying |
+| retryable failure or deadline exhausted | exit `3` | `RetryableError` | `504`, `error.category` `retryable_exhausted` | retry later with backoff. Same CLI exit code as the row above, opposite action |
 | a key is missing | exit `3` | `MissingCredentialsError` | `424`, `error.backend_code` `missing_credentials`, `missing_env[]` | provision the named vars |
-| a key was found and rejected | exit `3` | `TerminalError` | `424`, `error.backend_code` `auth_rejected` | fix the key. Retrying will not help |
+| authentication rejected | exit `3` | `TerminalError` | `424`, `error.backend_code` `auth_rejected` | check the backend key or the installed CLI's own sign-in |
 | the backend cannot do what you asked | exit `3` | `UnsupportedFeatureError` | `422`, `error.category` `unsupported_feature` | route to a capable backend |
 | every backend in the plan failed | exit `3` | `PlanExhaustedError` | `502`, `error.category` `plan_exhausted`, `trail` | read `trail`. Each entry says why that rung failed |
 | a batch had failures | exit `4`, `status.state` `partial` | dict, `items[].error.code` | `200` | retry the failed subset only. `items[].error.code` is the only error code you ever see |
@@ -302,14 +298,13 @@ table.
 > with `status.state` `succeeded`. A CI gate written as `jq -e '.status.state == "succeeded"'`
 > therefore passes a result this table tells you to escalate.
 
-`timeout`, `rate_limited`, `provider_error`, `invalid_input`, `auth` and the five other `on_error:`
-keys are **not** response values. They are `on_error:` map keys you write in `openreading.yaml`, a
-config-authoring vocabulary, and no surface emits them. Reading an error is per surface, above and
-in [`schemas/README.md`](schemas/README.md#reading-an-error). Inside a strategy trace,
-`attempts[].code` carries the adapter's own failure code, such as `TesseractNotFoundError`. Branch
-on that rather than on the attempt's `category`. `error(provider_error)` is the catch-all, and a
-missing local binary lands there beside a genuine transient fault. The missing binary fails
-identically forever, and the transient fault does not.
+Read errors in the field each surface returns. For example, an installed CLI can report a usage limit.
+The HTTP error then carries `error.category` of `terminal` and `error.backend_code` of `rate_limited`.
+Use the backend code to distinguish a quota problem from a request to sign in again.
+A [strategy](strategies/README.md) uses `on_error` to decide what to do next.
+Its configuration keys can overlap with backend codes without covering every possible failure.
+Inside a strategy trace, inspect `attempts[].code` for the specific cause.
+See [reading an error](schemas/README.md#reading-an-error) for the difference between a failed call and a partial result.
 
 #### What is closed, and what only looks closed
 

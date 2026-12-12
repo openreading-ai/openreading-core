@@ -13,6 +13,8 @@ Do not publish this profile as the full Core wheel on a package index.
 The caller supplies an acquisition service and fixed detached-job execution.
 For example, Agent Tools uploads selected bytes to its configured server and retains the response locally.
 This profile has no parser, adapter registry, Core HTTP server, routing engine, model provisioning or Core CLI.
+To use [Codex or Claude Code as a reader](../../src/openreading/adapters/README.md#installed-cli),
+configure the program in full Core. Running this client from either agent leaves the import profile unchanged.
 Dependencies cover schema validation, the MCP protocol and process lifecycle only.
 This profile requires `mcp>=1.30,<2`; the full Core `agent` extra currently permits
 `mcp>=1.28,<2`. Keep their floors in view when changing the shared MCP modules.

@@ -5,6 +5,10 @@
 ### Added
 
 - `openreading setup --provider` adds Codex and Claude Code profiles with the model you choose for each task.
+- [Example 17](examples/configs/17-installed-cli.yaml) shows how to switch models by profile name for a file or folder.
+  Use `--extract` for generic fields or `--schema rfq` for the named schema.
+- `openreading backends --check NAME` checks the installed reader's sign-in without sending a document.
+  Live reads use that program's tools, permissions and account. They can contact external services.
 - `strategy-config.v0.7` adds `local-cli` profiles and their optional per-profile HTTP opt-in.
 - `adapter-descriptor.v0.9` identifies executable provisioning and authentication managed by the installed CLI.
 

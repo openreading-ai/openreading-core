@@ -42,8 +42,20 @@ two minutes.
 ```bash
 make verify        # ruff + pyright + pytest (coverage floor) + schema/extras checks + smokes
 make serve-smoke   # boots the real HTTP server on a socket, not part of verify
-make verify-live   # only if you touched a hosted adapter and have its keys, skips otherwise
+make verify-live   # opt-in checks with real accounts, including explicitly enabled CLI readers
 ```
+
+Use the offline fixtures to check installed CLI profiles without a sign-in or a model call.
+
+```bash
+uv run pytest -m "not live" tests/test_local_cli.py tests/test_cli_setup.py tests/test_config_examples.py
+```
+
+For a live check, export `OPENREADING_TEST_CODEX_MODEL` or `OPENREADING_TEST_CLAUDE_MODEL`
+with a model ID your installed program accepts. Dotenv entries do not enable these tests.
+Run `uv run pytest -m live tests/test_local_cli_live.py` only when authorized to use that account.
+Each enabled program reads synthetic documents several times and may incur charges.
+See the [installed CLI guide](src/openreading/adapters/README.md#installed-cli) for setup and permissions.
 
 CI runs `make verify` on Python 3.11–3.14. A failure you catch locally costs less than one that
 comes back from CI. While you work, run a single file with `uv run pytest tests/test_cli.py`, and
