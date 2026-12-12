@@ -169,7 +169,8 @@ uv run openreading parse 'examples/bank/*.pdf' --backend codex --model gpt-5.4 \
 ```
 
 The quoted glob selects only PDFs. Replace it with a [folder path](examples/README.md#read-a-mixed-folder-with-an-installed-cli) to include subfolders.
-`--save-dir` writes one JSON file per successful read. The redirected batch JSON includes failures too.
+`--save-dir` writes one JSON file for each batch item marked `succeeded`, including partial responses.
+Check `items[].response.status.state` for `partial` even when the command exits 0. The batch report also includes failed items.
 Keep both outputs outside the input folder so later runs do not read them again.
 
 ### When to pass `--model`
@@ -183,8 +184,8 @@ Keep both outputs outside the input folder so later runs do not read them again.
 
 ### Choose the output
 
-`--extract` asks any backend that supports schema extraction to return structured fields.
-The model choice and the fields you request are independent. Put the input before `--extract` because it accepts optional instructions.
+With Claude Code or Codex, choose transcription or structured fields independently of the model.
+Put the input before `--extract` because it accepts optional instructions.
 
 | What you want | What to pass | Where to look in each response |
 |---|---|---|
@@ -193,9 +194,12 @@ The model choice and the fields you request are independent. Put the input befor
 | General fields with instructions | `--extract "Keep printed part numbers exactly as written"` | The same generic fields |
 | Fields you specify | `--schema rfq` or `--schema ./fields.yaml` | `typed_fields` and `schema_check` |
 
-OpenReading uses the same [generic schema](src/openreading/schema_bank/generic.v1.yaml) for every input when you pass `--extract` alone.
+OpenReading adds the same [generic schema](src/openreading/schema_bank/generic.v1.yaml) to each request when you pass `--extract` alone.
 The reader can identify the document type without changing the schema. Preview the fields offline with `uv run openreading schema show generic`.
 Use `--schema rfq --extract "Keep each quantity with its part number"` to add instructions to a specific schema.
+
+Some hosted backends return their own fields or need an explicit operation. See `uv run openreading help parse` for exceptions.
+The generic schema allows an empty record. Check `typed_fields` and `schema_check.fields` for the values you need.
 
 ### Save a model for repeated use
 

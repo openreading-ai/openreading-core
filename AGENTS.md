@@ -38,11 +38,14 @@ For saved profiles, see [the complete example](examples/configs/17-installed-cli
   For strategies or default chains, pass a trusted file with `--config` or export `OPENREADING_CONFIG`.
   HTTP also requires `allow_http: true` on the profile. Keep that opt-in in the operator's deployment file.
 - Put the input before `--extract` because that option accepts an optional instruction string.
-  On extraction-capable backends, `--extract` uses the generic schema unless you pass `--schema`.
+  `--extract` puts the generic schema in the request unless you pass `--schema`.
   The same schema applies to every input, even when `document_type` varies. Use `--schema rfq` alone for RFQ fields.
-  Omitting both flags asks the installed CLI for transcription. Read `document.markdown` or `typed_fields` accordingly.
+  Omitting both flags asks the installed CLI for transcription. Read `document.markdown` for the transcript.
+- Some hosted readers ignore the schema or need a specific operation. See `openreading help parse`.
+  Check `typed_fields` and `schema_check.fields` for the values you need. An empty record can pass generic validation.
+  Verify important values against the source document even when they pass schema validation.
 - Keep both outputs outside the input folder. Inspect `items[].state` and `items[].error` for failed files.
-  Inside each returned response check `status.state`, `warnings` and `schema_check`. Schema validity cannot establish factual accuracy.
+  A `succeeded` item can contain a partial response. Check `response.status.state` and `response.warnings` before using the saved output.
 - Direct CLI profiles default to 300 seconds per document. Strategies share 120 seconds per document by default.
   Raise the strategy limit with top-level `limits: {max_duration_per_doc: 10m}`. Check `orchestration.attempts`
   before trusting a successful exit. A timed-out reader can leave an earlier result as the final answer.

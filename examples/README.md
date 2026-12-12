@@ -182,7 +182,7 @@ includes those supporting files, and unsupported formats become failed items in 
 ## Read a mixed folder with an installed CLI
 
 Read a quote and a drawing from the same folder without choosing a document type.
-From the repository root, copy only the source PDFs into a fresh folder so the reader never sees the answer keys.
+From the repository root, copy only the source PDFs into a fresh folder to exclude the answer keys from the inputs.
 
 ```bash
 work="$(mktemp -d)"
@@ -208,11 +208,24 @@ uv run openreading parse "$work/inbox" \
   --extract --save-dir "$work/results" > "$work/batch.json"
 ```
 
-Inspect the report before consuming any fields. With two successful reads, the results are
-`results/quote.pdf.json` and `results/drawings/bracket.pdf.json` under the directory printed above.
+Inspect the report before consuming any fields. A batch can exit 0 and save a partial response.
+Check both the item state and the response state for each file.
 
 ```bash
-jq '.summary, (.items[] | {file: .source.relpath, state, schema: .response.schema_check.schema_ref, error})' "$work/batch.json"
+jq '.summary, (.items[] | {
+  file: .source.relpath,
+  item_state: .state,
+  response_state: .response.status.state,
+  schema: .response.schema_check.schema_ref,
+  error: (.error // .response.status.error)
+})' "$work/batch.json"
+```
+
+An item marked `succeeded` has a saved response even when `response_state` is `partial`.
+With two responses, the files are `results/quote.pdf.json` and `results/drawings/bracket.pdf.json`.
+Check the extracted values against the quote before using them.
+
+```bash
 jq '.typed_fields' "$work/results/quote.pdf.json"
 ```
 

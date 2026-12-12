@@ -55,7 +55,8 @@
 
 ### Changed
 
-- `parse --extract` without `--schema` now extracts the bank's `generic` schema on every schema-capable backend, and the response reports `schema_ref: "bank:generic@v1"`.
+- `parse --extract` without `--schema` now adds the bank's `generic` schema to the request.
+  The response reports `schema_ref: "bank:generic@v1"` even when a backend returns its own fields.
   A Python or HTTP request whose `extraction_schema` holds only `instructions` gets the same, and so does each `/v1/batch` item.
   A stored request is never rewritten: a journal, an evals case or a calibrate case with instructions only runs as written, and `outputs.typed_fields` alone adds no schema.
   Per backend:

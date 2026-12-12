@@ -10,7 +10,7 @@ and prints the one response schema.
     openreading benchmark list                          # public corpora and their terms lanes
 
 For a direct `parse`, `--model` selects the installed CLI's model for the whole invocation.
-The separate `--extract` option requests structured fields on any backend that supports schema extraction.
+The separate `--extract` option adds a schema to the request. See `openreading help parse` for backend exceptions.
 
 Credentials never travel on the CLI: they are read from the environment by the broker
 (OPENREADING_<SLUG>_<KEY> or the service-native var, e.g. REDUCTO_API_KEY). A `.env` in the
@@ -2822,10 +2822,11 @@ def build_parser() -> argparse.ArgumentParser:
         const="",
         default=None,
         metavar="INSTRUCTIONS",
-        help="request typed_fields from a backend that supports schema extraction. "
-        "Uses the generic schema unless you pass --schema. Put FILE first because "
-        "--extract accepts optional instructions. An unsupported single-file request "
-        "to a named backend exits 3. For a batch, check each item's state and error",
+        help="add the generic schema to the request unless you supply --schema. "
+        "Some backends return their own fields or require a specific operation. "
+        "See `openreading help parse` for exceptions. Put FILE first because --extract "
+        "accepts optional instructions. Check typed_fields for the values you need. "
+        "A named backend that refuses extraction for a single file exits 3",
     )
     ask.add_argument(
         "--schema",
@@ -2877,8 +2878,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         dest="save_dir",
         metavar="DIR",
-        help="also write each succeeded item's own response to DIR/<relpath>.json, which is "
-        "what `compare` reads",
+        help="write each succeeded item's response to DIR/<relpath>.json for `compare`. "
+        "This includes partial responses. Check response.status.state in the batch report",
     )
     budget = parse.add_argument_group("time and payload")
     budget.add_argument(

@@ -206,7 +206,7 @@ is not one it reads.
 ### Run an installed CLI on a file or folder
 
 For one run without YAML, pass `--backend claude --model opus` or `--backend codex --model gpt-5.4` to `parse`.
-The [folder example](../../../examples/README.md#read-a-mixed-folder-with-an-installed-cli) saves one response per successful file.
+The [folder example](../../../examples/README.md#read-a-mixed-folder-with-an-installed-cli) shows how to spot partial responses among the saved files.
 
 | Your choice | How `parse` handles `--model` |
 |---|---|
@@ -229,7 +229,8 @@ uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
 
 Read `.document.markdown` in the transcription and `.typed_fields.line_items.value` in the extraction.
 The RFQ schema works on its own. Here `--extract` adds instructions for that schema.
-Without `--schema`, `--extract` requests generic fields from any reader that supports schema extraction.
+Without `--schema`, `--extract` adds the generic schema to the request. Codex and Claude Code apply it to each file.
+Some hosted readers use their own fields. See `uv run openreading help parse` for backend exceptions.
 Put the file or folder first so the parser never treats its name as instructions.
 
 ### More shell recipes
@@ -280,7 +281,8 @@ uv run openreading parse sample.pdf --backend pymupdf --extract "totals and date
 [pymupdf] unsupported feature (custom_schema_extraction): pymupdf cannot perform schema-driven field extraction; route to an extraction-capable backend (e.g. google-document-ai, reducto)
 exit=3
 ```
-You get a refusal, never geometry-only output pretending to be an answer.
+PyMuPDF refuses this request. Check `uv run openreading help parse` before using either suggested backend.
+The message lists readers that can return fields, but each operation determines which fields you get.
 
 ## How it decides
 

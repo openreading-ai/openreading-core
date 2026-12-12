@@ -97,9 +97,11 @@ The first command requests generic fields for each input. The second requests a 
 Use `--model` for these shortcuts or to override a saved installed CLI profile for one run.
 Other backends, `--strategy` and `--no-strategy` reject the flag. A shortcut creates no persistent backend ID.
 
-On any backend that supports schema extraction, `--extract` requests `typed_fields` using the generic schema.
-Pass `--schema rfq` alone for specific fields. Adding `--extract "Keep quantities with each part"` to
-that command supplies instructions while retaining the RFQ schema. Check `schema_check.schema_ref` per response.
+With Codex or Claude Code, `--extract` requests the generic fields in `typed_fields`.
+Pass `--schema rfq` alone for specific fields. Add `--extract "Keep quantities with each part"` for instructions.
+Other readers can return their own fields. See `openreading help parse` for backend exceptions.
+Check the values you need in `typed_fields` and the corresponding entries in `schema_check.fields`.
+The generic schema permits an empty record, so `valid` can be true even when every field is missing.
 
 For Python, use a profile in `config=` and pass the profile name as `backend=`.
 The `--model` option belongs to `parse`. In Python, set `model` in the profile.
@@ -148,15 +150,16 @@ returning a geometry-only result. A null-backend chain may learn this only from 
 refusal, then continue to its next entry.
 Only an optional-but-unavailable channel is a returned envelope + `warnings[]` entry:
 
-    resp = openreading.run("invoice.pdf", backend="reducto",
+    # Reducto defaults to parsing even when you supply a schema. Select extraction explicitly.
+    resp = openreading.run("invoice.pdf", backend="reducto", operation="extract",
                            extraction_schema={"json_schema": {"type": "object", "properties": {
-                               "total": {"type": "string"}, "date": {"type": "string"}}}})
+                               "invoice_total": {"type": "string"}, "vendor": {"type": "string"}}}})
     fields = resp.get("typed_fields")   # {name: {value, type?, confidence?, citations?}}
 
-    # Pass instructions alone to use the generic schema on an extraction-capable backend.
-    resp = openreading.run("invoice.pdf", backend="reducto",
+    # Gemini receives both the instructions and the generic schema that OpenReading selects.
+    resp = openreading.run("invoice.pdf", backend="google-gemini",
                            extraction_schema={"instructions": "total, invoice date, vendor"})
-    # CLI equivalent: openreading parse invoice.pdf --backend reducto --extract "total, invoice date, vendor"
+    # CLI equivalent: openreading parse invoice.pdf --backend google-gemini --extract "total, invoice date, vendor"
 
     # A schema kept in a file, JSON or YAML, loads checked and ready for the same field:
     schema = openreading.load_schema("fields.yaml")   # -> dict; ValueError on a bad file
@@ -176,9 +179,9 @@ backend's own reason, never a crash; a per-item failure never aborts the batch:
     #      openreading parse invoices/ extra/w2.png --no-strategy      # routed per file
 
 `jobs` = documents run AT ONCE (pure speed knob; output is identical and input-ordered).
-`max_items` caps expansion (default 200). `--save-dir D` also writes `D/<relpath>.json` per item.
-Write outputs OUTSIDE the batched directory (or under a hidden subdir like `dir/.runs/`), else
-the next batch re-ingests them and they fail on the backend's own terms.
+`max_items` caps expansion (default 200). `--save-dir D` writes `D/<relpath>.json` for each succeeded item,
+including partial responses. Check `items[].response.status.state` before consuming the saved fields.
+Keep outputs outside the input directory so a later batch does not read them again.
 
 Compare backends. Two forms, and only the first is free. Given >=2 already-computed responses
 (dicts or paths) `compare` is PURE: it reads saved envelopes, runs no backend, and costs nothing.

@@ -118,8 +118,10 @@ In Python, use `is not None` when zero is a valid measured value.
 The value of an extracted field can contain false, zero, or nested nulls.
 Covered positions in a table's `rows` grid can also contain null.
 
-A run with `--schema` adds `schema_check`, which measures `typed_fields`
-against the JSON Schema you sent, field by field. A criticality label is the
+A run with `--schema` or `--extract` adds `schema_check`, which measures
+`typed_fields` against the schema in the request. The generic schema has
+no required fields, so an empty object can pass validation. Check the
+status of each field you need. A criticality label is the
 `x-read-criticality` keyword on a schema property. Its value is `critical`,
 `expected` (the default), `optional` or `ignore`. Each `fields[]` entry names
 a `path`, its criticality and a status of `present`, `missing` or `invalid`.
@@ -494,13 +496,24 @@ Reader and output options:
   --operation OP      backend sub-operation (e.g. `AnalyzeLending`,
                       `prebuilt-invoice`).
   --pages N [N ...]   1-based page numbers.
-  --extract [TEXT]    request `typed_fields` on any backend that supports
-                      schema extraction. Without --schema, the response
-                      reports `schema_ref: "bank:generic@v1"` under
-                      `schema_check`. TEXT adds instructions to the
-                      selected schema. A document type found during the
-                      read never changes the schema. Mistral bills
-                      annotation at a separate per-page price.
+  --extract [TEXT]    add the generic schema to the request unless you
+                      supply --schema. Codex and Claude Code use it to
+                      extract fields. TEXT adds instructions for readers
+                      that accept them. A detected document type never
+                      changes the requested schema.
+
+                      With reducto, add --operation extract to send the
+                      schema. The default operation calls /parse even
+                      with --extract. The /extract call sends the schema
+                      without the instruction text.
+                      aws-textract, azure-document-intelligence and
+                      google-document-ai return their own fields without
+                      applying the schema. Every generic field can be
+                      missing even when schema_check.valid is true.
+                      The schema_ref identifies the requested schema,
+                      for example bank:generic@v1. Check typed_fields
+                      and schema_check.fields for the values you need.
+                      Mistral bills annotation at a separate per-page price.
                       For one file, an unsupported request to a named
                       backend exits 3 (DECISIONS D13). In a folder run,
                       check each item's state and error. Put FILE before
@@ -601,7 +614,7 @@ Batch flags (in addition to the single-document ones):
                       per its descriptor's "most <1h"). `0` or negative means
                       fail fast.
   --save-dir DIR      also write each succeeded item's response to
-                      `DIR/<relpath>.json`.
+                      `DIR/<relpath>.json`, including partial responses.
 
 A directory includes its subfolders. Each selected file can start a
 billable CLI session. A reader's refusal produces a failed item with
@@ -651,9 +664,11 @@ a file you edit.
     openreading parse statement.pdf --backend anthropic-claude \
       --schema bank_statement
 
-On a reader that supports extraction, `parse --extract` uses the generic
-schema. Use `--schema NAME` alone to request a specific set of fields.
-Combine it with `--extract "Keep printed identifiers"` to add instructions.
+`parse --extract` adds the generic schema to the request. Readers that
+apply the schema use it to choose fields. See `openreading help parse`
+for exceptions. Use `--schema NAME` alone to request specific fields.
+With Claude Code or Codex, add `--extract "Keep printed identifiers"`
+to supply instructions for that schema.
 
 NAME means the latest version, and NAME@v1 pins version 1. A shipped version
 never changes, so a pinned name keeps meaning the same fields. `generic` has
@@ -667,9 +682,9 @@ in the folder. Write `./rfq` for that file. An unknown name exits 2 and lists
 the names. In Python, `openreading.load_schema` follows the same rule.
 
 To write your own schema, start from `schema show` or from a JSON Schema you
-already have. A schema is a JSON Schema object, written as JSON or YAML. The
-response returns each property you declare under `typed_fields`, and
-`schema_check` reports how the values match your schema. Add the keyword
+already have. A schema is a JSON Schema object, written as JSON or YAML.
+Read returned values under `typed_fields`. The `schema_check` block
+reports missing and invalid fields against your schema. Add the keyword
 `x-read-criticality` to a property to say how much a wrong or missing value
 matters to you. Core reads the label and never sends it to a backend. The
 check reports and never acts: the status, the values and the backend chain

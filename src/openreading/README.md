@@ -204,7 +204,7 @@ Everything an agent needs to act (succeed, retry, escalate, reject) is a typed f
 
 For one run without YAML, use `parse` with `--backend claude --model opus` or `--backend codex --model gpt-5.4`.
 These shortcuts require a model and create no saved profiles. The [folder example](../../examples/README.md#read-a-mixed-folder-with-an-installed-cli)
-saves each successful response and a batch report.
+shows how to find partial responses and failed files in a batch report.
 
 List configured readers with `uv run openreading backends`. An installed CLI profile appears by its configured name.
 For example, the [sample configuration](../../examples/configs/17-installed-cli.yaml) defines `codex-read` and `claude-read`.
@@ -220,7 +220,7 @@ Use `parse --backend NAME --config PATH` for a direct read or pass the same path
 On `parse`, add `--model ID` to override a saved installed CLI profile once.
 Other backends and strategies use their own settings and reject that option.
 
-Choose the output independently of the model on any backend that supports schema extraction.
+With Codex or Claude Code, choose the output independently of the model.
 
 - Omit extraction options for transcription. Consume `document.markdown` or `document.text`.
 - Use `--extract` for unknown inputs. The model can name the document type within the generic schema.
@@ -228,6 +228,9 @@ Choose the output independently of the model on any backend that supports schema
 - Use `--schema drawing_title_block` for a defined set of fields. Inspect `typed_fields` and `schema_check`.
   A valid result can still contain a transcription error. Verify important values against the source.
 - A folder yields one response or error per file. Inspect `items[].state` and each returned `response.status.state`.
+  A succeeded item can contain a partial response, which `--save-dir` also saves.
+
+Some hosted readers return their own fields regardless of the schema. See `uv run openreading help parse` for exceptions.
 
 From a shell, the exit code is the first branch. `3` means it cannot run, and stderr says why:
 

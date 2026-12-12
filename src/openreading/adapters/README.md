@@ -464,7 +464,7 @@ See [routing and keys](../router/README.md#recipes) for the difference between s
 OpenReading passes one file per session under a neutral filename. For a PDF page selection,
 it copies the selected pages together and includes their original page numbers in the prompt.
 A plain parse asks for Markdown in reading order and derives text from that answer.
-Any backend that supports schema extraction accepts `--extract` for general fields.
+With Codex or Claude Code, `--extract` asks for the generic fields.
 Supply a bank name or schema file with `--schema` to request specific fields directly.
 Add instructions with `--extract "Keep each part number with its quantity breaks"` alongside `--schema rfq`.
 

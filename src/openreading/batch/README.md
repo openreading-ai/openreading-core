@@ -83,7 +83,8 @@ mkdir -p corpus && cp sample.pdf corpus/a.pdf && cp sample.pdf corpus/b.pdf && e
 
 ### 1. Parse a directory and read the envelope
 
-`--save-dir out` saves each successful response under `out/`. The command prints the batch envelope on stdout.
+`--save-dir out` saves the response for each item marked `succeeded`, including partial responses.
+The command prints the batch envelope on stdout. Check `items[].response.status.state` before using the saved files.
 
 ```bash
 uv run openreading parse corpus/ --backend pymupdf --save-dir out > batch.json
