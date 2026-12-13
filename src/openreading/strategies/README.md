@@ -564,7 +564,7 @@ the leaderboard on.
 
 **Try an installed reader when local text falls short.** From the repository root, save this file as
 `reader-strategy.yaml`. Choose a model your [installed Codex CLI](../adapters/README.md#installed-cli) can use.
-Set `model` on the profile below. Both `--strategy` and `--no-strategy` reject the direct reader's `--model` flag.
+Set `model` and optional `reasoning_effort` on the profile below. Both `--strategy` and `--no-strategy` reject `--model` and `--effort`.
 The second step can send the file to your model provider and use account credits.
 
 A strategy has 120 seconds per document by default. The top-level `limits` below raises that to ten minutes.

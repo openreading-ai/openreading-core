@@ -195,16 +195,17 @@ echo "$work"
 Sign in to the installed program and choose a model your account can use.
 Each file starts a separate session that can send content to the provider and incur charges.
 Run one of these commands in the same shell. Neither needs a YAML file.
+Both request high reasoning effort for the folder. Omit `--effort high` to keep the program's default.
 
 ```bash
 uv run openreading parse "$work/inbox" \
-  --backend claude --model claude-opus-5-5 \
+  --backend claude --model claude-opus-5-5 --effort high \
   --extract --save-dir "$work/results" > "$work/batch.json"
 ```
 
 ```bash
 uv run openreading parse "$work/inbox" \
-  --backend codex --model gpt-5.4 \
+  --backend codex --model gpt-5.4 --effort high \
   --extract --save-dir "$work/results" > "$work/batch.json"
 ```
 

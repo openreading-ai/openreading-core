@@ -131,6 +131,7 @@ def test_named_strategy_uses_the_selected_profile(programs, tmp_path):
         {"timeout_s": 0},
         {"tool": "unknown"},
         {"reasoning_effort": "--flag"},
+        {"reasoning_effort": "high\n"},
         {"key_env": "API_KEY"},
     ],
 )
@@ -194,12 +195,17 @@ def test_original_document_and_schema_go_to_one_unattended_session(programs, too
 
 
 @pytest.mark.parametrize(("backend", "command"), [("claude", "--print"), ("codex", "exec")])
-def test_parse_model_reads_folder_without_yaml(programs, tmp_path, capsys, backend, command):
+@pytest.mark.parametrize("effort", [None, "high"])
+def test_parse_model_reads_folder_without_yaml(
+    programs, tmp_path, capsys, backend, command, effort
+):
     folder = tmp_path / "input files"
     (folder / "sub").mkdir(parents=True)
     for name in ("a.txt", "sub/b.txt"):
         (folder / name).write_text(name)
     argv = ["parse", str(folder), "--backend", backend, "--model", "chosen-model"]
+    if effort:
+        argv.extend(["--effort", effort])
     assert main([*argv, "--extract", "--save-dir", "out"]) == 0
     batch = json.loads(capsys.readouterr().out)
     assert batch["summary"]["succeeded"] == 2
@@ -211,6 +217,11 @@ def test_parse_model_reads_folder_without_yaml(programs, tmp_path, capsys, backe
     assert len(calls) == 2
     for args in calls:
         assert command in args and args[args.index("--model") + 1] == "chosen-model"
+        if backend == "claude":
+            assert (args[args.index("--effort") + 1] if "--effort" in args else None) == effort
+        else:
+            expected = [f'model_reasoning_effort="{effort}"'] if effort else []
+            assert [args[i + 1] for i, token in enumerate(args) if token == "-c"] == expected
     assert not (tmp_path / "openreading.yaml").exists()
     assert backend not in registry.known_backends()
 
@@ -230,10 +241,57 @@ def test_parse_model_overrides_only_this_call(programs, tmp_path):
     assert path.read_text() == original
 
 
+def test_parse_effort_overrides_only_this_call(programs, tmp_path):
+    path = tmp_path / "readers.yaml"
+    original = yaml.safe_dump(settings(tool="claude-code", reasoning_effort="high"))
+    path.write_text(original)
+    doc = tmp_path / "test.txt"
+    doc.write_text("Example")
+    argv = ["parse", str(doc), "--config", str(path), "--backend", "reader"]
+    assert main([*argv, "--effort", "low"]) == 0
+    assert main([*argv, "--model", "one-off", "--effort", "future-level"]) == 0
+    assert main(argv) == 0
+    calls = [json.loads(line)["args"] for line in programs.read_text().splitlines()]
+    assert [a[a.index("--model") + 1] for a in calls] == ["my-model", "one-off", "my-model"]
+    assert [a[a.index("--effort") + 1] for a in calls] == ["low", "future-level", "high"]
+    assert path.read_text() == original
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--backend", "pymupdf", "--effort", "high"],
+        ["--strategy", "fast", "--effort", "high"],
+        ["--no-strategy", "--effort", "high"],
+        ["--backend", "reader", "--effort=--trust"],
+        ["--backend", "reader", "--effort", ""],
+        ["--backend", "reader", "--effort", "high\n"],
+    ],
+)
+def test_invalid_parse_effort_never_runs_a_reader(programs, tmp_path, capsys, options):
+    (tmp_path / "openreading.yaml").write_text(yaml.safe_dump(settings()))
+    assert main(["parse", "absent.pdf", *options]) == 2
+    captured = capsys.readouterr()
+    assert "--effort" in captured.err and not captured.out
+    assert not programs.exists()
+
+
+def test_parse_effort_requires_recipe_support(programs, tmp_path, monkeypatch, capsys):
+    recipes = tmp_path / "recipes.yaml"
+    entry = {"executable": str(tmp_path / "bin" / "custom"), "args": ["read", "{model}"]}
+    recipes.write_text(yaml.safe_dump({"office": entry}))
+    monkeypatch.setenv("OPENREADING_CLI_RECIPES", str(recipes))
+    (tmp_path / "openreading.yaml").write_text(yaml.safe_dump(settings(tool="office")))
+    assert main(["parse", "doc.pdf", "--backend", "reader", "--effort", "high"]) == 2
+    assert "no reasoning effort option" in capsys.readouterr().err
+    assert not programs.exists()
+
+
 @pytest.mark.parametrize(
     "options",
     [
         ["--backend", "claude"],
+        ["--backend", "codex", "--effort", "high"],
         ["--backend", "pymupdf", "--model", "some-model"],
         ["--strategy", "fast", "--model", "some-model"],
         ["--no-strategy", "--model", "some-model"],
@@ -249,12 +307,13 @@ def test_invalid_parse_model_never_runs_a_reader(programs, tmp_path, capsys, opt
     assert not programs.exists()
 
 
-def test_parse_model_rejects_a_profile_that_redirects_the_program(programs, tmp_path, capsys):
+@pytest.mark.parametrize("override", [["--model", "opus"], ["--effort", "high"]])
+def test_parse_rejects_a_profile_that_redirects_the_program(programs, tmp_path, capsys, override):
     path = tmp_path / "openreading.yaml"
     path.write_text(yaml.safe_dump({"version": 1, "providers": {"claude": PROFILE}}))
     doc = tmp_path / "test.txt"
     doc.write_text("Example")
-    assert main(["parse", str(doc), "--backend", "claude", "--model", "opus"]) == 2
+    assert main(["parse", str(doc), "--backend", "claude", *override]) == 2
     assert "claude" in capsys.readouterr().err
     assert not programs.exists()
 

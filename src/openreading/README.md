@@ -217,8 +217,8 @@ OPENREADING_CONFIG=examples/configs/17-installed-cli.yaml uv run openreading bac
 
 The first command checks local availability. The second checks sign-in without passing a document.
 Use `parse --backend NAME --config PATH` for a direct read or pass the same path to Python as `config=`.
-On `parse`, add `--model ID` to override a saved installed CLI profile once.
-Other backends and strategies use their own settings and reject that option.
+On `parse`, use `--model ID`, `--effort high` or both to override a saved installed CLI profile for one run.
+Omitting `--effort` keeps the saved `reasoning_effort` or the program's default. Other backends and strategies reject both flags.
 
 With Codex or Claude Code, choose the output independently of the model.
 

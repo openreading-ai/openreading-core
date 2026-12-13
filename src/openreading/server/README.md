@@ -392,7 +392,8 @@ Each accepted file can use that account's tools and credits. Review the
 [security boundary](../../../SECURITY.md#installed-command-line-readers) before granting access.
 The server reads `OPENREADING_CONFIG` at startup and skips installed CLI profiles without `allow_http: true`.
 To offer a choice of models over HTTP, configure a separate profile for each model and restart the server.
-Use the profile name in `backend.id`. The `--model` option applies only to the `parse` command.
+Use the profile name in `backend.id`. Set `model` and optional `reasoning_effort` on the profile.
+The `--model` and `--effort` options apply only to the `parse` command.
 
 Direct reads use the profile's `timeout_s` per document, including the CLI version check.
 The default is 300 seconds. The example below allows ten minutes.

@@ -47,7 +47,7 @@ Backend resolution
 ------------------
 `backend` accepts a built-in ID, a profile name, `None`, or the reserved `strategy:<name>` prefix.
 For an installed CLI, name the profile directly with `backend="codex-read"` or `backend="claude-read"`.
-Set `model` in that profile in the file or mapping passed as `config=`.
+Set `model` and optional `reasoning_effort` in that profile in the file or mapping passed as `config=`.
 The command-line shortcut `parse --backend claude --model opus` builds a profile for that invocation only.
 Pass `config=` or export `OPENREADING_CONFIG` before using installed readers through a chain or strategy.
 A discovered project file cannot select an installed account through an unnamed chain on its own.

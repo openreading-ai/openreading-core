@@ -47,7 +47,8 @@ A `local-cli` profile requires `tool` and `model`. The bundled tools `codex` and
 launch `codex` and `claude`, respectively. Choose a model ID or alias that the installed CLI accepts.
 Model names must be printable, with no leading hyphen or surrounding whitespace.
 The program manages its own sign-in, tools, permissions and model service. A read can incur charges.
-An omitted `reasoning_effort` leaves the program's effort setting alone.
+On a direct read, `parse --effort high` overrides `reasoning_effort` for every file in the run.
+Omit both settings to leave the program's effort setting alone.
 Outside strategies, `timeout_s` defaults to 300 seconds per document and accepts 1 through 86400.
 A strategy supplies its own deadline. Its outer limit defaults to 120 seconds per document.
 Set top-level `limits: {max_duration_per_doc: 10m}` to give a sequential strategy more time.
@@ -396,6 +397,9 @@ def _validated_profile(
         model = profile["model"]
         if not model.isprintable() or model != model.strip():
             raise refuse(f"{at}/model", "provide a printable model name without surrounding spaces")
+        # A regex ending in $ can also match before a final newline.
+        if "reasoning_effort" in profile and not profile["reasoning_effort"].isprintable():
+            raise refuse(f"{at}/reasoning_effort", "provide a printable effort level")
         try:
             recipe = recipe_for(profile["tool"])
         except ValueError as exc:

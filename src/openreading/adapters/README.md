@@ -392,8 +392,8 @@ before processing sensitive or untrusted files.
 
 For a single run, use `parse` with `--backend claude --model opus` or `--backend codex --model gpt-5.4`.
 These shortcuts build a temporary profile. They require a model and create no entries in `openreading backends`.
-If the name already belongs to a saved profile, `--model` requires that profile to use the matching tool.
-For example, a profile named `claude` must specify `tool: claude-code` for that override.
+If the name belongs to a saved profile, `--model` and `--effort` require the matching tool.
+For example, a profile named `claude` must specify `tool: claude-code` for either override.
 
 #### Set up a reader
 
@@ -427,12 +427,13 @@ providers:
 
 The [complete example](../../../examples/configs/17-installed-cli.yaml) adds a second Claude Code profile named `claude-fable`.
 Switch saved profiles with `--backend claude-fable` or use `--backend claude-read --model claude-fable-5-2` for one run.
-The override keeps the profile's other settings, including its effort and timeout. The file stays unchanged.
+Use `--backend claude-read --effort high` to change reasoning effort alone or combine it with `--model`.
+Only the supplied settings change for this run. The file stays unchanged.
 Use a full ID when the version matters. An alias can resolve differently after a program update.
 
 | Optional setting | Effect |
 |---|---|
-| `reasoning_effort: high` | Passes the effort to the selected program. Omit it to use that program's default. |
+| `reasoning_effort: high` | `parse --effort LEVEL` overrides this setting. Omit both to use the program's default. |
 | `timeout_s: 600` | Outside strategies, allows 600 seconds per document. The default is 300 seconds and the range is 1–86400. |
 | `allow_http: true` | Makes the profile available to [the HTTP server](../server/README.md#serve-an-installed-cli-profile) when explicitly configured. The default is off. |
 

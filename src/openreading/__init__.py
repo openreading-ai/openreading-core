@@ -91,11 +91,12 @@ On the command line, `parse` accepts an installed program and a model without a 
 Each file can use the program's sign-in, configured tools and credits. Choose one authorized command.
 
     openreading parse inbox/ --backend claude --model claude-opus-5-5 --extract --save-dir out/ > batch.json
-    openreading parse invoice.pdf --backend codex --model gpt-5.4
+    openreading parse invoice.pdf --backend codex --model gpt-5.4 --effort high
 
 The first command requests generic fields for each input. The second requests a transcription.
 Use `--model` for these shortcuts or to override a saved installed CLI profile for one run.
-Other backends, `--strategy` and `--no-strategy` reject the flag. A shortcut creates no persistent backend ID.
+Use `--effort high` to override the profile's reasoning effort for every file in this run.
+Other backends, `--strategy` and `--no-strategy` reject both flags. A shortcut creates no persistent backend ID.
 
 With Codex or Claude Code, `--extract` requests the generic fields in `typed_fields`.
 Pass `--schema rfq` alone for specific fields. Add `--extract "Keep quantities with each part"` for instructions.
@@ -104,7 +105,7 @@ Check the values you need in `typed_fields` and the corresponding entries in `sc
 The generic schema permits an empty record, so `valid` can be true even when every field is missing.
 
 For Python, use a profile in `config=` and pass the profile name as `backend=`.
-The `--model` option belongs to `parse`. In Python, set `model` in the profile.
+The `--model` and `--effort` options belong to `parse`. In Python, set `model` and optional `reasoning_effort` in the profile.
 Run `openreading setup --provider` to save one or supply a configuration mapping directly.
 Use `codex` or `claude-code` for the YAML `tool`. The executable names are `codex` and `claude`.
 The following example starts a real Claude Code session using the repository's sample configuration.

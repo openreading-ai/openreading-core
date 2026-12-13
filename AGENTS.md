@@ -45,14 +45,16 @@ For a single run without YAML, choose the installed program and a model the acco
 Each command below can spend credits on every file. Run only the selected reader on authorized inputs.
 
 ```bash
-openreading parse inbox/ --backend claude --model claude-opus-5-5 --extract --save-dir claude-out > claude-batch.json
-openreading parse inbox/ --backend codex --model gpt-5.4 --extract --save-dir codex-out > codex-batch.json
+openreading parse inbox/ --backend claude --model claude-opus-5-5 --effort high --extract --save-dir claude-out > claude-batch.json
+openreading parse inbox/ --backend codex --model gpt-5.4 --effort high --extract --save-dir codex-out > codex-batch.json
 ```
 
 For saved profiles, see [the complete example](examples/configs/17-installed-cli.yaml) and the [adapter guide](src/openreading/adapters/README.md#installed-cli).
 
-- Only `parse` accepts `--model`. It is required for the two shortcuts above and optional for a saved `local-cli` profile.
-  It overrides the saved model for this invocation only. Omit it for other backends, `--strategy` and `--no-strategy`.
+- Only `parse` accepts `--model` and `--effort`. The shortcuts require a model. Both flags are optional on a saved
+  `local-cli` profile. Omit both for other backends, `--strategy` and `--no-strategy`.
+- Each override applies to every file in this run and leaves YAML unchanged. Omit `--effort` to keep the saved
+  `reasoning_effort` or the program’s default. The recipe must support effort. The program decides which levels work.
 - Use the profile name with `--backend`, such as `codex-read` or `claude-read`. The corresponding
   `tool` values are `codex` and `claude-code`. The Claude Code executable is `claude`.
   Python, HTTP and strategies use configured profiles. The hosted `anthropic-claude` adapter has its own credentials.

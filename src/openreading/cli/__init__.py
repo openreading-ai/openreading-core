@@ -466,7 +466,7 @@ Each file starts a session that can use your account, tools and credits.
 Keep the output directory and batch JSON outside the folder you read.
 
     openreading parse inbox/ --backend claude --model opus \
-      --extract --save-dir out/ > batch.json
+      --effort high --extract --save-dir out/ > batch.json
     openreading parse invoice.pdf --backend codex --model gpt-5.4
 
 The folder command extracts general fields from each file. The second
@@ -485,6 +485,14 @@ Reader and output options:
                       run. Every file uses the same choice. The YAML
                       stays unchanged. Other backends, --strategy and
                       --no-strategy reject this option with exit 2.
+  --effort LEVEL      optional reasoning effort for an installed CLI.
+                      For example, --backend codex-read --effort high
+                      keeps the saved model and sets effort for every
+                      file in this run. Omit the flag to keep the
+                      profile's reasoning_effort or the CLI's default.
+                      The program decides which levels its model accepts.
+                      Other backends, recipes without effort support
+                      and either strategy selector exit 2.
   --strategy NAME     a strategy or preset; the response then carries an
                       `orchestration` block. An unknown name is exit 2
                       (`unknown_strategy`, DECISIONS D-v3-2).
@@ -589,9 +597,9 @@ took what).
     openreading parse invoices/ extra/w2.png --no-strategy
     openreading parse 'scans/**/*.png' --backend tesseract --jobs 4
     openreading parse inbox/ --backend codex --model gpt-5.4 \
-      --extract --save-dir out/ > batch.json
+      --effort high --extract --save-dir out/ > batch.json
 
-The Codex command uses the same model and generic schema on each file.
+The Codex command requests the same model, effort and fields for each file.
 Each file can start a billable session, including any JSON from earlier
 reads. Save both outputs outside the folder you pass to `parse`.
 
@@ -1056,7 +1064,8 @@ it. Use `--extract` for generic fields or `--schema` to name a field set.
 One schema applies to every input in a folder.
 
 Use `parse --backend NAME --model ID` to override a saved CLI model once.
-The optional `reasoning_effort` passes an effort level to the program.
+Use `--effort high` to override `reasoning_effort` with or without a model
+override. Both flags leave the file unchanged.
 Outside strategies, `timeout_s` defaults to 300 seconds per document.
 A strategy shares 120 seconds per document by default. To give a
 sequential strategy ten minutes, set this at the top level of the file.

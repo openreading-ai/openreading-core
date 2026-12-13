@@ -50,12 +50,13 @@ Use a model your account can access. Each row below selects a profile from the e
 | `claude-read` | `claude` | `claude-opus-5-5` |
 | `claude-fable` | `claude` | `claude-fable-5-2` |
 
-The profile supplies the model when you omit `--model`. For a single run, you can override the model
-while keeping the profile's other settings. Choose one command below. Each uses your Claude Code sign-in and may consume credits.
+The profile supplies the model when you omit `--model`. Add `--effort high` to override `reasoning_effort`
+for one run with the saved model or a different one. Choose one command below.
+Each uses your Claude Code sign-in and may consume credits.
 
 ```bash
 uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
-  --config examples/configs/17-installed-cli.yaml --backend claude-read --schema rfq
+  --config examples/configs/17-installed-cli.yaml --backend claude-read --effort high --schema rfq
 
 uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
   --config examples/configs/17-installed-cli.yaml --backend claude-read \

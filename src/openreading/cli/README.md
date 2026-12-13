@@ -208,11 +208,14 @@ is not one it reads.
 For one run without YAML, pass `--backend claude --model opus` or `--backend codex --model gpt-5.4` to `parse`.
 The [folder example](../../../examples/README.md#read-a-mixed-folder-with-an-installed-cli) shows how to spot partial responses among the saved files.
 
-| Your choice | How `parse` handles `--model` |
-|---|---|
-| `claude` or `codex` without a saved profile of that name | Requires an ID or alias your CLI accepts. Omitting it exits 2. |
-| Saved `local-cli` profile such as `claude-read` | Uses its configured model unless you override it for this invocation. |
-| Other backends, including `anthropic-claude`, or either strategy selector | Rejects the flag with exit 2. |
+| Your choice | `--model ID` | `--effort LEVEL` |
+|---|---|---|
+| `claude` or `codex` without a saved profile of that name | Required. Omitting it exits 2. | Optional. Omit for the program's default. |
+| Saved `local-cli` profile such as `claude-read` | Optional. Omit for the saved model. | Optional. Omit for the saved `reasoning_effort` or the program's default. |
+| Other backends, including `anthropic-claude`, or either strategy selector | Exits 2. | Exits 2. |
+
+Each override applies to every input in this run and leaves the profile file unchanged.
+Choose a level the installed program accepts for the model. A recipe without effort support rejects `--effort` with exit 2.
 
 Use `uv run openreading setup --provider` to [save a profile](../../../examples/configs/README.md#choose-an-installed-cli-and-model) for repeated runs.
 The [installed CLI guide](../adapters/README.md#installed-cli) explains sign-in, permissions and usage charges.
@@ -223,7 +226,7 @@ Choose one command after confirming its model is available to your account.
 uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
   --config examples/configs/17-installed-cli.yaml --backend codex-read > transcript.json
 uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
-  --config examples/configs/17-installed-cli.yaml --backend claude-read \
+  --config examples/configs/17-installed-cli.yaml --backend claude-read --effort high \
   --schema rfq --extract "Keep quantity breaks with their part numbers" > fields.json
 ```
 

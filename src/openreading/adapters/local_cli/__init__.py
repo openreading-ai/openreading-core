@@ -3,6 +3,8 @@
 A backend is a reader that accepts the request described in openreading.types.
 For one run, use `parse --backend claude --model opus` or
 `parse --backend codex --model gpt-5.4`. The CLI builds the profile in memory.
+Add `--effort high` to override `reasoning_effort` for this invocation.
+The recipe supplies the arguments and the program checks model support.
 Use `openreading setup --provider` to save a program and model for reuse.
 Each request gives the CLI a private copy, the task and any requested schema.
 The CLI chooses how to inspect the file and resolve changes across pages.

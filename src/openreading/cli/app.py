@@ -3,13 +3,13 @@ credentials from the environment (`.env` / process env), dispatches to a backend
 and prints the one response schema.
 
     openreading parse   <file> --backend reducto        # run one backend
-    openreading parse   inbox/ --backend claude --model opus --extract
+    openreading parse   inbox/ --backend claude --model opus --effort high --extract
     openreading route   <file> --run                    # the resolved chain (+ execute it)
     openreading backends                                # which backends are configured, and why not
     openreading backends --check docling                # ...and is it actually answering? (probes)
     openreading benchmark list                          # public corpora and their terms lanes
 
-For a direct `parse`, `--model` selects the installed CLI's model for the whole invocation.
+For a direct `parse`, `--model` and `--effort` override the installed CLI profile for the whole invocation.
 The separate `--extract` option adds a schema to the request. See `openreading help parse` for backend exceptions.
 
 Credentials never travel on the CLI: they are read from the environment by the broker
@@ -206,25 +206,37 @@ def _read_extraction_schema(path: str) -> dict[str, Any]:
 _CLI_TOOLS = {"claude": "claude-code", "codex": "codex"}
 
 
-def _parse_model_config(loaded: config.LoadedFile | None, backend: str | None, model: str) -> dict:
+def _parse_cli_config(
+    loaded: config.LoadedFile | None, backend: str | None, model: str | None, effort: str | None
+) -> dict:
     """Give a file or a whole batch one in-memory profile without editing the user's YAML."""
+    flags = " and ".join(
+        flag for flag, value in (("--model", model), ("--effort", effort)) if value is not None
+    )
     if not backend:
-        raise ConfigError("--model requires --backend claude, --backend codex or a CLI profile")
+        raise ConfigError(f"Use {flags} with --backend claude, --backend codex or a CLI profile.")
     # Passing a mapping to the API counts as explicit configuration. Keep the original
     # discovery restrictions on every other installed program in the project.
     profiles = loaded.profiles_for(backend) if loaded else {}
     profile = profiles.get(backend)
     tool = _CLI_TOOLS.get(backend)
     if profile is None and tool:
+        if model is None:
+            raise ConfigError(f"specify --model ID for --backend {backend}")
         profile = {"kind": "local-cli", "tool": tool}
     if not profile or profile["kind"] != "local-cli":
-        raise ConfigError(f"--model requires an installed CLI reader. Check --backend {backend}.")
+        raise ConfigError(f"Use {flags} with an installed CLI reader. Check --backend {backend}.")
     if tool and profile["tool"] != tool:
         raise ConfigError(
-            f"--backend {backend} --model conflicts with the configured tool. Check the profile name."
+            f"Cannot use {flags} with --backend {backend}. The profile selects a different tool."
         )
-    profiles[backend] = {**profile, "model": model}
-    config.validate_providers({backend: profiles[backend]}, source="--model")
+    selected = dict(profile)
+    if model is not None:
+        selected["model"] = model
+    if effort is not None:
+        selected["reasoning_effort"] = effort
+    config.validate_providers({backend: selected}, source=flags)
+    profiles[backend] = selected
     return {**(loaded.raw if loaded else {"version": 1}), "providers": profiles}
 
 
@@ -240,14 +252,14 @@ def cmd_parse(args) -> int:
         )
         return 2
     label = args.backend or (f"strategy:{args.strategy}" if args.strategy else "default")
-    if args.model is not None:
+    if args.model is not None or args.effort is not None:
         try:
             loaded = config.load(args.config)
         except ConfigError as e:
             print(f"[parse] {e}", file=sys.stderr)
             return 3
         try:
-            args.config = _parse_model_config(loaded, args.backend, args.model)
+            args.config = _parse_cli_config(loaded, args.backend, args.model, args.effort)
         except ConfigError as e:
             print(f"[parse] {e}", file=sys.stderr)
             return 2
@@ -2080,7 +2092,7 @@ More: openreading help mcp""",
     "parse": """\
 Examples:
   openreading parse examples/ --backend pymupdf > all.json   # a whole folder
-  openreading parse in/ --backend claude --model opus --extract --save-dir out
+  openreading parse in/ --backend claude --model opus --effort high --extract
   openreading parse file.pdf --backend codex --model gpt-5.4
   openreading parse 'scans/**/*.png' --backend tesseract     # a glob, quoted
   openreading parse examples/john_smith_1000_2026_01.pdf --backend pymupdf
@@ -2799,6 +2811,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="required with --backend claude or codex without a profile of that name. "
         "Optional on a saved installed CLI profile. Overrides its model for this run only. "
         "Other backends, --strategy and --no-strategy reject this option",
+    )
+    choose.add_argument(
+        "--effort",
+        metavar="LEVEL",
+        help="override reasoning_effort for this run on an installed CLI reader, e.g. high. "
+        "Omit to keep the saved setting or the program's default. The program decides which "
+        "levels the model supports. Other backends, --strategy and --no-strategy reject this option",
     )
     ask = parse.add_argument_group("what to ask the backend for")
     ask.add_argument(

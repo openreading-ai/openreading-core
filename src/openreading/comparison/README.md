@@ -214,7 +214,7 @@ uv run openreading parse "$file" --backend claude --model claude-opus-5-5 --sche
 uv run openreading compare codex.json claude.json --format table
 ```
 
-Only `parse` accepts `--model`. For a separate transcription comparison using [saved profiles](../../../examples/configs/17-installed-cli.yaml),
+Only `parse` accepts `--model` and `--effort`. For a separate transcription comparison using [saved profiles](../../../examples/configs/17-installed-cli.yaml),
 set `OPENREADING_CONFIG=examples/configs/17-installed-cli.yaml` for `openreading compare "$file" --backends codex-read,claude-read`.
 Check disagreements against [the expected record](../../../examples/bank/rfq_ardent_letter_quote.expected.json).
 Two readers can agree on the same incorrect value.

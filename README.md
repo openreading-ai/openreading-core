@@ -157,15 +157,15 @@ tesseract                      oss_library        no          tesseract binary (
 
 You can read a folder from the terminal without starting a server or writing YAML.
 Install and sign in to `claude` or `codex` on the machine running OpenReading.
-Choose one command below and use a model ID your account can access.
+Choose one command below and use a model ID and effort level your account supports.
 Each file starts a session with the program's tools and permissions. It can send content to its provider and incur charges.
 
 ```bash
 uv run openreading parse 'examples/bank/*.pdf' --backend claude --model claude-opus-5-5 \
-  --extract --save-dir claude-out > claude-batch.json
+  --effort high --extract --save-dir claude-out > claude-batch.json
 
 uv run openreading parse 'examples/bank/*.pdf' --backend codex --model gpt-5.4 \
-  --extract --save-dir codex-out > codex-batch.json
+  --effort high --extract --save-dir codex-out > codex-batch.json
 ```
 
 The quoted glob selects only PDFs. Replace it with a [folder path](examples/README.md#read-a-mixed-folder-with-an-installed-cli) to include subfolders.
@@ -179,8 +179,12 @@ Keep both outputs outside the input folder so later runs do not read them again.
 |---|---|
 | Installed program without a profile | Supply `--backend claude --model claude-opus-5-5` or `--backend codex --model gpt-5.4`. |
 | Saved installed CLI profile | `--backend claude-read` uses the saved model. Add `--model claude-fable-5-2` to change it for this run only. |
-| Other backends, including the hosted `anthropic-claude` API | Omit `--model`. Each backend uses its own settings. |
-| `--strategy` or `--no-strategy` | Omit `--model`. Set the model on each installed CLI profile in YAML. |
+| Other backends, including the hosted `anthropic-claude` API | Omit `--model` and `--effort`. Each backend uses its own settings. |
+| `--strategy` or `--no-strategy` | Omit both flags. Set `model` and optional `reasoning_effort` on each installed CLI profile in YAML. |
+
+You can change reasoning effort independently of the model. For example, `--backend claude-read --effort high`
+keeps the saved model and requests high effort for every file in this run. The YAML stays unchanged.
+Omit `--effort` to use the profile’s `reasoning_effort` or the installed program’s default when the profile has no setting.
 
 ### Choose the output
 

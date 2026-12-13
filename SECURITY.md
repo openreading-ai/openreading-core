@@ -119,7 +119,7 @@ OpenReading launches the executable directly and refuses Windows `.cmd` and `.ba
 Check the executable on `PATH` and treat any custom recipe file as executable configuration.
 Only export `OPENREADING_CLI_RECIPES` with an absolute path to a file you trust.
 
-Discovering a project file permits listing its profiles. A model override retains the selected profile's other settings.
+Discovering a project file permits listing its profiles. Model and effort overrides retain the selected profile's other settings.
 For example, `--backend claude-read --model opus` uses the program configured for `claude-read`.
 Name an installed reader explicitly or select
 a trusted configuration for a chain or strategy. For HTTP, opt in per profile with `allow_http: true`.
