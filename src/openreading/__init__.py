@@ -174,7 +174,8 @@ Batch a folder -> one JSON. Batch is decided by input FORM: a directory / glob /
 batch, a single file is single-doc. A file the backend cannot take is a `failed` item carrying that
 backend's own reason, never a crash; a per-item failure never aborts the batch:
 
-    env = openreading.run_batch(["invoices/"], backend="pymupdf", jobs=4)   # -> batch-result dict
+    env = openreading.run_batch(["invoices/"], backend="pymupdf", jobs=4,
+                                on_item_start=lambda source: print(source.filename))
     # CLI: openreading parse invoices/ --backend pymupdf > run.json
     #      openreading parse 'scans/**/*.png' --backend tesseract --jobs 4
     #      openreading parse invoices/ extra/w2.png --no-strategy      # routed per file

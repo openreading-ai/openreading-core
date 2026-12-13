@@ -89,21 +89,29 @@ The command prints the batch envelope on stdout. Check `items[].response.status.
 ```bash
 uv run openreading parse corpus/ --backend pymupdf --save-dir out > batch.json
 ```
+
+The completion lines on stderr look like this.
+
 ```text
 [1/3] a.pdf succeeded
 [2/3] b.pdf succeeded
 [3/3] c.txt failed unsupported_format: pymupdf cannot read c.txt. It reads pdf, xps, epub, mobi, cbz, svg, and this file is not one of them.
 ```
 
-**You should see** one progress line per file on stderr and exit 4 for a partial batch.
+**You should see** one completion line per file on stderr and exit 4 for a partial batch.
 In `batch.json`, both PDFs succeeded and `c.txt` is a failed item with the reason `unsupported_format`.
 The two PDF responses are saved as `out/a.pdf.json` and `out/b.pdf.json`.
 PyMuPDF may also print advisory messages on stderr. They leave the JSON output unchanged.
 
-Those files appear once, after the last item finishes and the envelope is assembled, rather than as
-each item completes. An interrupted run therefore writes none of them, however many items already
-succeeded, so `--save-dir` is a convenience and not a crash-safety mechanism. [Sizing a large
-run](#sizing-a-large-run) has the shard recipe that does protect a long run.
+On a terminal you also see file starts and elapsed time every ten seconds.
+Use `--progress` to capture these updates in logs or `--no-progress` to hide routine messages.
+Failures and partial responses still appear. A native batch submits the whole group together
+and reports completions without individual starts.
+
+Each saved response appears as a complete JSON file when its item finishes.
+If you interrupt the run, those files remain available even without a final `batch.json` report.
+If two inputs share an output path or a save would overwrite an input, all saves wait until the end.
+OpenReading then writes responses in input order. Give each run a fresh output directory outside the input folder.
 
 `batch.json` is a `batch-result.v0.2`. Here it is with the two inner responses cut out:
 
@@ -337,9 +345,9 @@ measure your own figure over a few hundred of your real files. Use `/usr/bin/tim
 `/usr/bin/time -v` on Linux. Nothing warns you when you pass the ceiling, and `--max-items 100000`
 is accepted in silence. The ceiling you compute is the only one there is.
 
-**Shard the corpus, and treat one shard as the retry unit.** Batch-level resume does not exist, so
-an interrupted run loses every item it had finished. Splitting the corpus into shards small enough
-to re-run whole turns that from a lost day into a lost shard.
+**Shard the corpus, and treat one shard as the retry unit.** An interrupted batch has no final report.
+OpenReading cannot resume a batch automatically or skip previously saved files on a rerun.
+Smaller batches limit the number of reads you repeat to recover a missing report.
 
 ```bash
 mkdir -p shards shard-out

@@ -22,6 +22,8 @@ An envelope is the schema-valid JSON object returned by a completed operation.
   first (`openreading.schema_bank.apply_default`, called by `build_request`), so its envelope
   carries `schema_ref: "bank:generic@v1"`. A request with no `extraction_schema` gets none.
 - `run_batch(sources, backend=None, **options)` returns a `batch-result.v0.2` envelope.
+  `on_item_start(source)` receives a SourceRef when a worker starts a document.
+  Workers can call it concurrently. A native batch submits the whole group together.
 - `route(source, **options)` returns a `RoutePlan` without executing a backend.
 - `resume_run(run_id, keychain=False)` returns a response and is exported as
   `openreading.resume`.
@@ -1194,12 +1196,15 @@ def run_batch(
     keep_candidates: bool = False,
     on_progress=None,
     on_preflight=None,
+    on_item_start=None,
     **request_overrides: Any,
 ) -> dict[str, Any]:
     """Run many documents (a mix of files / dirs / globs / http(s) URLs) as ONE batch, returning a
     batch-result envelope (internal/design/batch-intake.md §6). Composes the single-document `run()`
     per item via the platform runner — the single-document contract is untouched. `on_progress`
     (done, total, item) and `on_preflight` (resolved, backend) are optional CLI hooks.
+    `on_item_start(source)` runs on the worker before each individual read.
+    Native batches emit preflight and completion events only.
     `keep_candidates` is a named parameter, not a request override: it is a per-run execution
     choice `run()` consumes, and the native path would otherwise hand it to `build_request`.
 
@@ -1288,6 +1293,8 @@ def run_batch(
 
     def run_one(src, idem):
         source = src.ref.path or src.ref.url
+        if on_item_start is not None:
+            on_item_start(src.ref)
         return run(
             source,
             # The snapshot, not the path: `run` hands a LoadedFile straight back out of

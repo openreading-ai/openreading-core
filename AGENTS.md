@@ -68,7 +68,11 @@ For saved profiles, see [the complete example](examples/configs/17-installed-cli
   HTTP also requires `allow_http: true` on the profile. Keep that opt-in in the operator's deployment file.
 - Put the input before `--extract` because that option accepts an optional instruction string.
   Omit both `--extract` and `--schema` for transcription. Read `document.markdown` for the transcript.
-- Keep both outputs outside the input folder. Inspect `items[].state` and `items[].error` for failed files.
+- Use `--progress` with `parse` or `compare` when capturing stderr to see starts and elapsed time.
+  Terminals show these automatically. Keep stderr separate from stdout when collecting JSON.
+  Use `--no-progress` to hide routine activity while retaining failure messages.
+- Keep both outputs outside the input folder. Completed files appear in `--save-dir` before the combined report.
+  Inspect `items[].state` and `items[].error` for failed files.
   A `succeeded` item can contain a partial response. Check `response.status.state` and `response.warnings` before using the saved output.
 - Direct CLI profiles default to 300 seconds per document. Strategies share 120 seconds per document by default.
   Raise the strategy limit with top-level `limits: {max_duration_per_doc: 10m}`. Check `orchestration.attempts`

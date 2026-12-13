@@ -169,7 +169,9 @@ uv run openreading parse 'examples/bank/*.pdf' --backend codex --model gpt-5.4 \
 ```
 
 The quoted glob selects only PDFs. Replace it with a [folder path](examples/README.md#read-a-mixed-folder-with-an-installed-cli) to include subfolders.
-`--save-dir` writes one JSON file for each batch item marked `succeeded`, including partial responses.
+Your terminal shows file starts, completion counts and elapsed time every ten seconds while you wait.
+Use `--progress` when capturing stderr in a log or `--no-progress` to hide routine updates.
+`--save-dir` writes each successful item's JSON as it finishes, including partial responses.
 Check `items[].response.status.state` for `partial` even when the command exits 0. The batch report also includes failed items.
 Keep both outputs outside the input folder so later runs do not read them again.
 

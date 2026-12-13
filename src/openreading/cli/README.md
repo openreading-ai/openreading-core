@@ -46,6 +46,11 @@ Consider using the pymupdf_layout package for a greatly improved page layout ana
 
 ## Mental model
 
+`parse` and `compare` show activity on a terminal even when you redirect stdout to JSON.
+Long runs print elapsed time every ten seconds. For example, `[claude] Still working (10.0s elapsed)`
+means OpenReading is waiting for the read. It gives no estimate of time remaining.
+Use `--progress` when redirecting stderr to a log or `--no-progress` to hide routine messages.
+
 Every run produces three outputs (stdout, stderr, and the exit code), and each can be read alone.
 `stdout` carries the result and nothing else, so a redirect from a result verb captures exactly one
 JSON document.
@@ -82,7 +87,7 @@ exit=3
 `[reducto] missing required credentials/config: REDUCTO_API_KEY. Sign up / configure: …` and the
 exit code is 3. The bracketed tag names what printed the line. A run error carries the backend or
 strategy label. A usage error and an interrupt carry `[parse]`. The batch layer carries `[batch]` or
-`[preflight]`, and progress carries `[i/N]`.
+`[preflight]`. Each batch completion carries `[i/N]`, where `i` counts finished items, including failures.
 
 ### 2. Branch on the exit code
 

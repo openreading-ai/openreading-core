@@ -209,6 +209,10 @@ uv run openreading parse "$work/inbox" \
   --extract --save-dir "$work/results" > "$work/batch.json"
 ```
 
+Watch the terminal for the active filename and an elapsed time update every ten seconds.
+Each completed response appears under `$work/results` while the batch report waits for both files.
+Use `--progress` to keep live updates when redirecting stderr or `--no-progress` to hide routine messages.
+
 Inspect the report before consuming any fields. A batch can exit 0 and save a partial response.
 Check both the item state and the response state for each file.
 

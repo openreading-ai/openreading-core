@@ -111,8 +111,9 @@ so every adapter batches correctly on day one.
   (or without a sha, e.g. a URL item) none is fabricated. `/v1/batch` never uses the server's
   idempotency cache: a replayed response still carries the original run's `usage` counters,
   which the summary would sum into a total describing work nobody did (DECISIONS D-v3-3).
-- The CLI prints one progress line per completed item on stderr, including failures.
-  Standard output stays available for the JSON result.
+- The CLI reports completed items on stderr and keeps stdout available for the final JSON.
+  On a terminal it also announces individual reads and prints elapsed time every ten seconds.
+  Use `--progress` to include those updates in logs or `--no-progress` to hide routine progress.
 - Scope preflight (advisory, stderr, CLI): when more than 10 live items target a directly named
   `hosted_api` backend, print how many calls are about to leave this machine, to whom, and on
   whose key. One call per item is the floor, and a paged document exceeds it. It used to print a
@@ -225,16 +226,18 @@ Surfaces
   BL-169; in batch mode it reaches only native dispatch -- `api.run_batch` forwards
   `deadline_ms` to `_run_native` alone, so platform fan-out items keep the single-run default;
   an unnamed backend and `--strategy` ignore it; a value `<= 0` means fail fast, BL-138),
-  `--save-dir DIR` writes each succeeded item's inner response to `DIR/<relpath>.json` (falling
-  back to `<filename>.json`; mirrors compare's fan-out flag) so per-backend envelopes are
-  reusable offline. Stdout is the one envelope; progress/advisories on stderr. Exits: 0 all
+  `--save-dir DIR` publishes each succeeded item's response as it finishes, including partial responses.
+  The path is `DIR/<relpath>.json` with a fallback to `DIR/<filename>.json`.
+  Repeated destinations or collisions with input files defer all saves until the batch finishes.
+  Stdout is the one envelope; progress/advisories on stderr. Exits: 0 all
   succeeded; 4 partial (some items failed); 1 nothing succeeded; 2 unresolvable source, over
   `--max-items` or `--max-jobs`; 3 cannot run at all (credentials, policy, `ScopeRefused`,
   or a native `submit_many` `RetryableError`/deadline); 6 interrupted with `OPENREADING_LEDGER` set (batch keys on the var, not on an armed run)
   (batch-level resume is not supported, so no run id is named).
 - Python: `openreading.run_batch(sources, backend=None, *, strategy, jobs=1, max_jobs=32,
   max_items=200, deadline_ms=None, env_file=None, keychain=False, idempotency_key, on_progress, on_preflight,
-  **request_overrides) -> batch-result dict`; `run()`'s signature is untouched.
+  on_item_start, **request_overrides) -> batch-result dict`. Each platform worker calls
+  `on_item_start(source)` before its read. A native batch has no individual start events.
 - Server: `POST /v1/batch` with `{"documents": [<request.document>...], <shared request
   fields>}` -> envelope, synchronous, `documents[]` capped at `MAX_BATCH_DOCUMENTS`. Directory
   expansion is a client-side concept and does not exist server-side.

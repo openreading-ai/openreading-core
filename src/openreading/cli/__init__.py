@@ -220,6 +220,13 @@ For the fields inside a parsed document, run `openreading help response`.
     openreading parse examples/ --backend pymupdf > all.json   # JSON only
     openreading parse examples/ --backend pymupdf 2> run.log   # the story
 
+When stderr is a terminal, `parse` and `compare` announce work as it starts.
+Every ten seconds they show elapsed time for the command. Redirecting stdout
+to a file keeps these updates visible. Use `--progress` to capture them when
+redirecting stderr, or `--no-progress` to suppress routine updates. Batch
+completion lines still appear by default when stderr goes to a file.
+Warnings, partial batch responses and failures remain visible in quiet mode.
+
 A printed envelope is schema-validated before it is printed
 (`schemas.validate_response` / `validate_batch_result`), so a non-conforming
 document never reaches stdout. Only the batch path turns a conformance failure
@@ -237,8 +244,8 @@ lookup, and the interrupt lines. A batch `parse` prints `[batch]` for usage and
 unexpected errors and for the `empty_batch` warning, `[i/N]` for progress, and
 `[preflight]` when `--jobs` exceeds the named backend's descriptor cap.
 Its exit-3 cannot-run line carries the run
-label, not `[batch]`. A `compare` fan-out tags `[<backend>]` on a fanned-out
-backend's FAILURE; a fan-out that succeeds prints nothing per backend.
+label, not `[batch]`. During fan-out, `[compare]` announces each reader when
+progress is enabled. A reader failure carries its own `[<backend>]` tag.
 
 Some lines carry no tag. Argument-parser usage errors and server logs use
 their own formats. A backend's own chatter is redirected from
@@ -475,6 +482,9 @@ Either program can do either task. Use `openreading schema show generic`
 to preview the default fields without sending a document.
 
 Reader and output options:
+  --progress          show file starts and elapsed time on stderr even
+                      in a log. Terminals show these updates by default.
+  --no-progress       hide routine updates. Failures and advisories remain.
   --backend SLUG      one built-in ID or configured profile name.
                       Run `openreading backends` to list both kinds.
                       With --model you can also use claude or codex.
@@ -621,8 +631,16 @@ Batch flags (in addition to the single-document ones):
                       an adapter-appropriate budget (1h for `anthropic-claude`,
                       per its descriptor's "most <1h"). `0` or negative means
                       fail fast.
-  --save-dir DIR      also write each succeeded item's response to
-                      `DIR/<relpath>.json`, including partial responses.
+  --save-dir DIR      write each succeeded item's response as it finishes
+                      to `DIR/<relpath>.json`, including partial responses.
+                      If destinations repeat or overlap input files, all
+                      saves wait until the end and follow input order.
+  --progress          include starts and elapsed time in redirected stderr.
+  --no-progress       hide routine starts, updates and completion lines.
+
+The combined JSON appears on stdout only after the batch finishes.
+Interrupting a batch leaves completed saves in place. Use a fresh output
+directory outside the inputs so earlier runs cannot look like new results.
 
 A directory includes its subfolders. Each selected file can start a
 billable CLI session. A reader's refusal produces a failed item with
@@ -1107,6 +1125,10 @@ subject order, one hosted call in flight, so a wide `--all-ready` cannot
 stampede provider rate limits). With `--all-ready`, a terminal error from a
 backend is reported on stderr and the remaining backends run. Explicit
 `--backends` stops at the first backend error.
+
+Terminals show elapsed time and the current reader on stderr. Use
+`--progress` to include updates in logs or `--no-progress` to hide them.
+Comparing saved results reports progress without calling any reader.
 
     openreading compare a.json b.json --format table          # delta-first
     openreading compare a.json b.json --format table --show-agreements

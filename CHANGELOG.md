@@ -5,6 +5,9 @@
 ### Added
 
 - `openreading setup --provider` adds Codex and Claude Code profiles with the model you choose for each task.
+- `parse` and `compare` show progress on terminal stderr, including elapsed time every ten seconds.
+  Use `--progress` to capture live updates in logs or `--no-progress` to suppress routine messages.
+  Batch `--save-dir` publishes each response as it finishes when output paths are distinct from each other and the inputs.
 - `openreading parse` accepts `--backend claude` or `--backend codex` with `--model ID` for one file or a folder.
   Add `--effort high` to request a reasoning level supported by the model.
   You can override a saved CLI profile's model, effort or both for one run without editing YAML.

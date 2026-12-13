@@ -58,8 +58,11 @@ import json
 import os
 import signal
 import sys
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Literal, TypeGuard
 
 from openreading import __version__ as openreading_version
@@ -111,6 +114,58 @@ from openreading.types.errors import (
     UnsupportedFeatureError,
 )
 from openreading.types.liveness import ProbeKind
+
+_PROGRESS_INTERVAL = 10
+
+
+def _progress_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--progress",
+        action=argparse.BooleanOptionalAction,
+        help="show activity and elapsed time on stderr. Defaults to live updates on terminals. "
+        "Use --progress in a log or --no-progress to hide routine progress",
+    )
+
+
+def _display_name(name: str) -> str:
+    # Signed URLs can carry credentials. Filenames can contain terminal control characters.
+    if is_url(name):
+        return "URL"
+    return name if name.isprintable() else repr(name)
+
+
+@contextlib.contextmanager
+def _progress(mode: bool | None, label: str, activity: str):
+    """Keep the reader on the main thread so deadlines and interrupt handling stay intact."""
+    stream = sys.stderr
+    enabled = stream.isatty() if mode is None else mode
+    started = time.monotonic()
+
+    def report(message: str, *, elapsed: bool = False) -> None:
+        if enabled:
+            suffix = f" ({time.monotonic() - started:.1f}s elapsed)" if elapsed else ""
+            stream.write(f"[{_display_name(label)}] {message}{suffix}\n")
+            stream.flush()
+
+    if not enabled:
+        yield report
+        return
+
+    stop = threading.Event()
+
+    def tick() -> None:
+        while not stop.wait(_PROGRESS_INTERVAL):
+            report("Still working", elapsed=True)
+
+    report(activity)
+    timer = threading.Thread(target=tick, name="openreading-progress", daemon=True)
+    timer.start()
+    try:
+        yield report
+    finally:
+        stop.set()
+        timer.join()
+
 
 # AdapterError subtypes that fold into ONE clean `[label] {e}` stderr line + exit 3 — never the
 # generic `except Exception` crash handler below, which prefixes the raw class name and exits 1.
@@ -319,9 +374,14 @@ def cmd_parse(args) -> int:
 
     try:
         # backend stdout advisories (e.g. PyMuPDF find_tables) → stderr so stdout is only the JSON.
-        with contextlib.redirect_stdout(sys.stderr):
+        source = args.files[0]
+        name = "URL" if is_url(source) else _display_name(Path(source).name)
+        with (
+            _progress(args.progress, label, f"Reading {name}") as report,
+            contextlib.redirect_stdout(sys.stderr),
+        ):
             result = api.run(
-                args.files[0],
+                source,
                 deadline_ms=deadline_ms,
                 on_run_armed=armed_run_id.append,
                 **run_kwargs,
@@ -380,21 +440,23 @@ def cmd_parse(args) -> int:
         return 1
 
     schemas.validate_response(result)  # never print a non-conforming response
+    report(result["status"]["state"], elapsed=True)
     print(json.dumps(result, indent=2))
     return 0
 
 
-def _save_batch_items(env: dict, save_dir: str) -> None:
-    """--save-dir: write each succeeded item's inner response to <save-dir>/<relpath>.json (mirrors
-    compare's fan-out flag), so the per-backend envelopes are re-usable offline."""
-    root = Path(save_dir)
-    for item in env.get("items", []):
-        if item.get("state") != "succeeded" or not item.get("response"):
-            continue
-        rel = item["source"].get("relpath") or item["source"].get("filename")
-        out = root / f"{rel}.json"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(item["response"], indent=2))
+def _save_response(out: Path, response: dict) -> None:
+    """Publish one complete response even when another process watches the output folder."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    path = None
+    try:
+        with NamedTemporaryFile(dir=out.parent, mode="w", encoding="utf-8", delete=False) as temp:
+            path = Path(temp.name)
+            json.dump(response, temp, indent=2)
+        path.replace(out)
+    finally:
+        if path is not None:
+            path.unlink(missing_ok=True)
 
 
 def _page_number(raw: str) -> int:
@@ -432,16 +494,42 @@ def _cmd_parse_batch(args, overrides: dict, label: str) -> int:
     else:
         bkwargs["backend"] = args.backend
 
+    save_dir = Path(args.save_dir) if args.save_dir else None
+    defer_saves = False
+
+    def on_start(source) -> None:
+        name = "URL" if source.url else _display_name(source.relpath or source.filename)
+        report(f"Reading {name}")
+
     def on_progress(done: int, total: int, item) -> None:
         loc = item.source.relpath or item.source.filename
+        if save_dir and not defer_saves and item.state == "succeeded" and item.response:
+            _save_response(save_dir / f"{loc}.json", item.response)
         extra = (item.error.code if item.error else None) or ""
         # Per-item isolation (M6) means a failure never raises out of the batch, so this line is
         # the only place its message is read — stdout is the envelope, usually redirected to a file.
         if item.error and item.error.message:
             extra = f"{extra}: {item.error.message}"
-        print(f"[{done}/{total}] {loc} {item.state} {extra}".rstrip(), file=sys.stderr)
+        partial = (item.response or {}).get("status", {}).get("state") == "partial"
+        if partial:
+            extra = "(partial response)"
+        if args.progress is not False or item.error or partial:
+            name = "URL" if item.source.url else _display_name(loc)
+            line = f"[{done}/{total}] {name} {item.state} {extra}".rstrip()
+            sys.stderr.write(line + "\n")
+            sys.stderr.flush()
 
     def on_preflight(resolved, backend: str) -> None:
+        nonlocal defer_saves
+        if resolved:
+            report(f"Processing {len(resolved)} file{'s' if len(resolved) != 1 else ''}")
+        if save_dir:
+            # Preserve input order for duplicate destinations. Never replace a pending input.
+            inputs = {Path(s.ref.path).resolve() for s in resolved if s.ref.path}
+            targets = {
+                (save_dir / f"{s.ref.relpath or s.ref.filename}.json").resolve() for s in resolved
+            }
+            defer_saves = len(targets) != len(resolved) or bool(inputs & targets)
         # Both advisories describe what `api.run_batch` is about to do to a DIRECTLY NAMED backend:
         # unnamed requests and strategies resolve per item inside the router, so neither the rate nor the
         # concurrency cap below is knowable here — and run_batch skips the cap for them too.
@@ -483,7 +571,10 @@ def _cmd_parse_batch(args, overrides: dict, label: str) -> int:
         )
 
     try:
-        with contextlib.redirect_stdout(sys.stderr):  # backend chatter → stderr; stdout stays JSON
+        with (
+            _progress(args.progress, label, "Scanning inputs") as report,
+            contextlib.redirect_stdout(sys.stderr),  # backend chatter → stderr; stdout stays JSON
+        ):
             deadline_ms = (
                 int(args.deadline_s * 1000) if args.deadline_s is not None else None
             )  # BL-135: seconds on the CLI (human-friendly); ms internally (RunContext.deadline_ms)
@@ -495,14 +586,20 @@ def _cmd_parse_batch(args, overrides: dict, label: str) -> int:
                 deadline_ms=deadline_ms,
                 on_progress=on_progress,
                 on_preflight=on_preflight,
+                on_item_start=on_start,
                 **bkwargs,
             )
-        if args.save_dir:
-            _save_batch_items(env, args.save_dir)
+            if save_dir and defer_saves:
+                for item in env["items"]:
+                    if item["state"] == "succeeded" and item.get("response"):
+                        rel = item["source"].get("relpath") or item["source"]["filename"]
+                        _save_response(save_dir / f"{rel}.json", item["response"])
         # BL-84: moved inside this try/except (was after it) as a defense-in-depth backstop — ANY
         # future schema-conformance bug becomes a clean coded exit here, not a bare traceback after
         # every document has already parsed successfully.
         schemas.validate_batch_result(env)  # never print a non-conforming envelope
+        summary = env["summary"]
+        report(f"{summary['succeeded']} succeeded, {summary['failed']} failed", elapsed=True)
     except KeyboardInterrupt:
         # F3(b), batch sibling: a batch has no single run_id of its own (batch resume/coordination
         # is explicitly out of this tranche's scope — the single-document case is T3's whole
@@ -1820,6 +1917,15 @@ def _corpus_labels(inputs: list[str]) -> list[str]:
 def cmd_compare(args) -> int:
     """Compare N response envelopes (files) or fan one document across backends, then render the
     delta. Pure comparison; fan-out is CLI-only sugar over independent DIRECT parses."""
+    activity = "Preparing readers" if args.backends or args.all_ready else "Comparing saved results"
+    with _progress(args.progress, "compare", activity) as notify:
+        code = _run_compare(args, notify)
+    if code == 0:
+        notify("Done", elapsed=True)
+    return code
+
+
+def _run_compare(args, notify: Callable[[str], None]) -> int:
     import difflib
 
     from openreading.comparison import CompareInputError
@@ -1936,7 +2042,8 @@ def cmd_compare(args) -> int:
         deadline_ms = int(args.deadline_s * 1000) if args.deadline_s is not None else None
         # Fan-out is serial: deterministic subject order and one hosted call in flight at a time,
         # so a wide --all-ready run cannot stampede provider rate limits.
-        for bid in ids:
+        for index, bid in enumerate(ids, 1):
+            notify(f"Reading with {_display_name(bid)} ({index}/{len(ids)})")
             try:
                 with contextlib.redirect_stdout(sys.stderr):
                     r = api.run(doc, backend=bid, deadline_ms=deadline_ms)
@@ -1960,6 +2067,7 @@ def cmd_compare(args) -> int:
             sources.append("fanout")
             if save:
                 (save / f"{bid}.json").write_text(json.dumps(r, indent=2))
+        notify("Comparing results")
         if len(responses) < 2:
             print(
                 f"[compare] {len(responses)} of {len(ids)} ready backends returned a response. "
@@ -2767,6 +2875,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Read one document, or a folder or glob of them, with one backend or one "
         "strategy, and print JSON on stdout.",
     )
+    _progress_option(parse)
     parse.add_argument(
         "files",
         nargs="+",
@@ -2897,7 +3006,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         dest="save_dir",
         metavar="DIR",
-        help="write each succeeded item's response to DIR/<relpath>.json for `compare`. "
+        help="save responses as items finish to DIR/<relpath>.json for `compare`. "
         "This includes partial responses. Check response.status.state in the batch report",
     )
     budget = parse.add_argument_group("time and payload")
@@ -3089,6 +3198,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Show where two or more backends disagree on the same document, field by "
         "field and line by line.",
     )
+    _progress_option(compare)
     compare.add_argument(
         "inputs",
         nargs="*",
