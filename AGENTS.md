@@ -11,9 +11,36 @@ Three surfaces speak the vendored JSON Schemas in `src/openreading/schemas/`, wh
 branches on backend type. Adapters self-describe with a static `AdapterDescriptor` plus 8
 methods.
 
+## Choosing extraction fields
+
+A backend is the reader OpenReading calls for a document. An extraction schema is a JSON Schema
+object that describes the fields you want. Customers can supply a different schema with each request
+without registering it in Core. The response format stays the same across backends.
+
+- Only bundled templates in `src/openreading/schema_bank/` resolve by name. Run `openreading schema list`
+  to discover them. Use `--schema rfq` for the latest version or `--schema rfq@v1` to pin it.
+- Keep reusable customer schemas with the application as JSON or YAML. Pass a file with `--schema ./fields.yaml`.
+  To adapt a template, run `openreading schema show rfq@v1 > my-rfq.json`.
+  Edit the copy, then pass `--schema ./my-rfq.json`.
+  Keep the schema file outside the input folder so the reader never receives it as a document.
+- In Python, pass `extraction_schema={"json_schema": schema}` to `openreading.run()`. Your application can
+  build `schema` as a dictionary. To load one, use `openreading.load_schema("./fields.yaml")` or `openreading.load_schema("rfq")`.
+- For `POST /v1/parse`, send the complete schema object in `extraction_schema.json_schema`. A bank name or
+  file path in that field returns HTTP 400. See the [HTTP example](src/openreading/server/README.md#serve-an-installed-cli-profile).
+- `--schema` requests extraction on its own. Add `--extract "Keep printed identifiers"` for instructions.
+  With no explicit schema, `--extract` or `extraction_schema={}` requests the bank's `generic` template.
+
+A CLI batch uses one schema for every file. A returned `document_type` never selects another schema.
+For a mixed packet, an application can request page types first, then request dimensions on selected drawing pages.
+
+Read returned values under `typed_fields`, for example `typed_fields.revision.value`. Check `schema_check.fields`
+for missing or invalid fields. An empty record can pass generic validation. Verify important values against the source.
+See `openreading help schema` for custom fields and criticality labels. Some hosted readers ignore schemas
+or require a specific operation. See `openreading help parse` for those exceptions.
+
 ## Reading with Codex or Claude Code
 
-A backend reads one document. An installed CLI profile pairs a local program with a model under a backend name.
+An installed CLI profile pairs a local program with a model under a backend name.
 For a single run without YAML, choose the installed program and a model the account can access.
 Each command below can spend credits on every file. Run only the selected reader on authorized inputs.
 
@@ -38,12 +65,7 @@ For saved profiles, see [the complete example](examples/configs/17-installed-cli
   For strategies or default chains, pass a trusted file with `--config` or export `OPENREADING_CONFIG`.
   HTTP also requires `allow_http: true` on the profile. Keep that opt-in in the operator's deployment file.
 - Put the input before `--extract` because that option accepts an optional instruction string.
-  `--extract` puts the generic schema in the request unless you pass `--schema`.
-  The same schema applies to every input, even when `document_type` varies. Use `--schema rfq` alone for RFQ fields.
-  Omitting both flags asks the installed CLI for transcription. Read `document.markdown` for the transcript.
-- Some hosted readers ignore the schema or need a specific operation. See `openreading help parse`.
-  Check `typed_fields` and `schema_check.fields` for the values you need. An empty record can pass generic validation.
-  Verify important values against the source document even when they pass schema validation.
+  Omit both `--extract` and `--schema` for transcription. Read `document.markdown` for the transcript.
 - Keep both outputs outside the input folder. Inspect `items[].state` and `items[].error` for failed files.
   A `succeeded` item can contain a partial response. Check `response.status.state` and `response.warnings` before using the saved output.
 - Direct CLI profiles default to 300 seconds per document. Strategies share 120 seconds per document by default.
@@ -233,12 +255,11 @@ src/openreading/
   mcp_server/  nine stdio tools for the fixed local document profile, plus a readiness tool
   server/      `openreading serve`                             (docstring: endpoints, status codes)
   api.py          `run` / `route` / `compare` / `resume`       (docstring: exports and return shapes)
-  schema_io.py    `load_schema`: JSON or YAML schema files      (docstring: checks, quoting rule)
   config.py       the one reader of `openreading.yaml`         (docstring: discovery, policy.backends,
                                                                 provider profiles, strategies)
   credentials.py  BYO-key broker                               (docstring: precedence, per-backend vars)
   schema_bank/    named, versioned extraction schemas (YAML)     (docstring: names, versions, resolve)
-  schema_io.py    `load_schema`: the path rule over files and bank names
+  schema_io.py    `load_schema`: bank names and JSON or YAML files (docstring: path rule, checks, quoting)
   keychain.py     OS storage for secret variables saved through `keys` and `setup`
   readiness.py    is a backend runnable here, and which vars are missing
   liveness.py     is a backend answering right now
@@ -296,12 +317,10 @@ These belong here too, once they are built:
 - the intent schema and its routing mechanics
 - the translation stage and its profile grammar
 - every new backend, signal, verdict, or channel
-- the schema bank: a small set of default extraction schemas you pick by name, plus one generic
-  schema used when you ask for extraction without a schema
 
-The schema bank is the one curated catalog core ships. It earns the exception because a first
-extraction should not start with writing a JSON Schema. It stays small, and each entry carries
-its own proof:
+The schema bank is the one curated catalog Core ships. It gives callers a starting point for their first extraction.
+Keep domain-specific fields in templates. The router and adapters use the same request field for bundled and customer schemas.
+These requirements apply only when contributing a template to the bank.
 
 - a synthetic example document in `examples/` and an offline test that the schema accepts the
   expected record for it
