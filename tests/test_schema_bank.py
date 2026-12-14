@@ -24,8 +24,6 @@ EXAMPLES = ROOT / "examples" / "bank"
 COUNTS = {
     "bank_statement@v1": (7, 5, 2, 1),
     "clinical_trial_agreement@v1": (7, 7, 1, 0),
-    "drawing_title_block@v1": (6, 5, 2, 0),
-    "drawing_title_block@v2": (6, 6, 5, 0),
     "drawing_title_block@v3": (6, 6, 10, 0),
     "generic@v1": (0, 0, 0, 0),
     "rfq@v1": (5, 6, 3, 0),
@@ -35,9 +33,6 @@ DOMAIN = [pin for pin in COUNTS if not pin.startswith("generic@")]
 # The expected records that prove each entry, as (entry, record file in examples/bank).
 RECORDS = [
     ("rfq@v1", "rfq_ardent_letter_quote.expected.json"),
-    ("drawing_title_block@v1", "drawing_mounting_bracket_asme.expected.json"),
-    ("drawing_title_block@v2", "drawing_mounting_bracket_asme.expected.json"),
-    ("drawing_title_block@v2", "drawing_guide_rail.expected.json"),
     ("drawing_title_block@v3", "drawing_mounting_bracket_asme.expected.json"),
     ("drawing_title_block@v3", "drawing_guide_rail.expected.json"),
     ("drawing_title_block@v3", "drawing_display_stand.expected.json"),
@@ -155,54 +150,32 @@ def test_rfq_deadline_matches_the_instant_printed_in_the_letter():
     )
 
 
-def test_drawing_update_preserves_the_original_contract_and_critical_fields():
-    original = resolve("drawing_title_block@v1")
-    assert (
-        original.schema_hash
-        == "sha256:a0dd3ad38283cbd064020ff82085da18b4a2528db35fad4197ff66263cda18e2"
-    )
-    v2 = resolve("drawing_title_block@v2")
-    assert (
-        v2.schema_hash == "sha256:f71c514da03cf42a4ce84787cdd66dbcb1bdddc01d9143f63f7673d91b0d5586"
-    )
-    assert schema_bank.ref_for_hash(v2.schema_hash) == v2.ref
-    assert v2.schema["required"] == original.schema["required"]
-    old, new = original.schema["properties"], v2.schema["properties"]
-    assert new.keys() - old.keys() == {"buyer_part", "aliases", "sheet_number", "sheet_size"}
-    for key, field in old.items():
-        assert new[key]["type"] == field["type"]
-        assert new[key]["x-read-criticality"] == field["x-read-criticality"]
-    for key in ("revision", "material", "finish", "notes"):
-        assert new[key]["description"] != old[key].get("description")
-    assert set(new["general_tolerances"]["properties"]) == {
-        "linear",
-        "angular",
-        "fractional",
-        "straightness",
-    }
-
-
-def test_drawing_v3_only_adds_optional_groups_to_v2():
-    prior = load_schema("drawing_title_block@v2")
+def test_drawing_name_and_pin_resolve_to_the_same_v3_schema():
     latest = resolve("drawing_title_block")
     assert latest.ref == "bank:drawing_title_block@v3"
+    assert (
+        latest.schema_hash
+        == "sha256:ebcd18de00ee1c6c7abe8cceaea6866adad04cb4d715e3c10cf96eefa32e975c"
+    )
     assert schema_bank.ref_for_hash(latest.schema_hash) == latest.ref
     assert latest.schema == load_schema("drawing_title_block@v3")
-    assert latest.schema["required"] == prior["required"]
+    assert set(latest.schema["required"]) == {"drawing_number", "revision"}
     fields = latest.schema["properties"]
-    for name, field in prior["properties"].items():
-        assert fields[name] == field
-    added = fields.keys() - prior["properties"].keys()
-    assert added == {
+    for name in (
         "parts",
         "dimensions",
         "surface_finishes",
         "general_requirements",
         "special_requirements",
-    }
-    for name in added:
+    ):
         assert fields[name]["type"] == "array"
         assert fields[name]["x-read-criticality"] == "optional"
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_retired_drawing_pins_do_not_silently_select_v3(version):
+    with pytest.raises(UnknownSchemaError):
+        load_schema(f"drawing_title_block@v{version}")
 
 
 @pytest.mark.parametrize(
@@ -219,7 +192,7 @@ def test_drawing_v3_requires_operands_and_an_expression_for_derived_spans(invali
     assert any(f.path == "dimensions" and f.status == "invalid" for f in check.fields)
 
 
-def test_drawing_v2_record_matches_the_printed_identifiers_and_notes():
+def test_guide_rail_record_matches_the_printed_identifiers_and_notes():
     from pypdf import PdfReader
 
     drawing = EXAMPLES / "drawing_guide_rail.pdf"
@@ -462,7 +435,7 @@ def test_schema_list_json_is_the_entries_without_their_schema(capsys):
 
 
 @pytest.mark.parametrize(
-    "name", ["bank_statement", "rfq@v1", "generic", "drawing_title_block", "drawing_title_block@v1"]
+    "name", ["bank_statement", "rfq@v1", "generic", "drawing_title_block", "drawing_title_block@v3"]
 )
 def test_schema_show_prints_the_resolved_schema(name, capsys):
     assert main(["schema", "show", name]) == 0

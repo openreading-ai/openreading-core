@@ -137,9 +137,9 @@ Run `openreading schema list` to see the bank.
 | File | Pages | What it is | Proves |
 |---|---|---|---|
 | `bank/rfq_ardent_letter_quote.pdf` | 1 | a manufacturing request for quotation with line items and quantity breaks | `rfq` |
-| `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block@v1`, `drawing_title_block@v2`, `drawing_title_block@v3` |
+| `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block@v3` |
 | `bank/cta_pellucid_short.pdf` | 4 | a short clinical trial agreement with numbered clauses | `clinical_trial_agreement` |
-| `bank/drawing_guide_rail.pdf` | 1 | an individual sheet with alternate part numbers and a two-line finish specification | `drawing_title_block@v2`, `drawing_title_block@v3` |
+| `bank/drawing_guide_rail.pdf` | 1 | an individual sheet with alternate part numbers and a two-line finish specification | `drawing_title_block@v3` |
 | `bank/drawing_display_stand.pdf` | 1 | a base and two posts with a dimension chain across the base | `drawing_title_block@v3` |
 | `john_smith_1000_2026_01.pdf` | 1 | the January statement above, read with a hand-written record for each schema | `bank_statement`, `generic` |
 
@@ -159,12 +159,10 @@ Its expected record expresses the same instant in UTC as `2025-06-11T18:00:00Z`.
 
 ### Drawing title blocks
 
-`--schema drawing_title_block` selects v3. Pin the same version across readers when comparing results.
-All three versions require the drawing number and revision. You can inspect each version offline.
+`--schema drawing_title_block` selects v3. Use `--schema drawing_title_block@v3` to pin the same version across readers.
+The schema requires the drawing number and revision. You can inspect the fields offline.
 
 ```bash
-uv run openreading schema show drawing_title_block@v1
-uv run openreading schema show drawing_title_block@v2
 uv run openreading schema show drawing_title_block@v3
 ```
 
@@ -180,13 +178,12 @@ Look for `bank:drawing_title_block@v3` in `schema_check.schema_ref` and read the
   The coating stays in `finish.value`. A sheet with no coating specification can trigger a missing finish warning.
 - `general_requirements.value` contains the instruction to remove burrs. `special_requirements.value` records the material certificate requirement.
 
-Use `drawing_title_block@v2` for the previous field set or `drawing_title_block@v1` for the original fields.
 The [guide rail drawing](bank/drawing_guide_rail.pdf) contains one PDF page marked sheet 2 of 3.
 Its [expected record](bank/drawing_guide_rail.expected.json) keeps revision `"0"` separate from sheet size `"B"`.
 It separates `buyer_part` from the drawing number and lists the two alternate identifiers in `aliases`.
 The finish spans two lines, and the second numbered note continues on the next line.
 
-In v2 and v3, read the printed limits under `typed_fields.general_tolerances.value.fractional` and
+Read the printed limits under `typed_fields.general_tolerances.value.fractional` and
 `typed_fields.general_tolerances.value.straightness`. The schema leaves the application of those rules to the caller.
 
 ## Running them

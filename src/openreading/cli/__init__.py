@@ -696,22 +696,17 @@ for exceptions. Use `--schema NAME` alone to request specific fields.
 With Claude Code or Codex, add `--extract "Keep printed identifiers"`
 to supply instructions for that schema.
 
-NAME means the latest version, and NAME@v1 pins version 1. A shipped version
-never changes, so a pinned name keeps meaning the same fields. `generic` has
-no labels, and every other entry labels the fields its reader would act on and
-gives a reason beside each label.
+NAME selects the latest version. NAME@vN pins a version from `schema list`.
+An unavailable pin returns an error. The `generic` schema has no labels.
+Every other entry gives a reason beside each criticality label.
 
-`drawing_title_block` selects v3. All versions require the drawing number
-and revision. Five new arrays are optional in v3. Match a dimension's
+`drawing_title_block` selects v3. Pin it with `drawing_title_block@v3`.
+The schema requires the drawing number and revision. Match a dimension's
 `part_id` in `typed_fields.dimensions.value` to the corresponding `id` in
 `typed_fields.parts.value`. For a derived span, check the reader's
 `components` and `expression` against the drawing. Look for textures in
 `surface_finishes` and instructions in `general_requirements` and
 `special_requirements`.
-
-Pin `drawing_title_block@v2` for buyer and alternate identifiers, sheet
-details and printed tolerance rules without the five arrays. Use
-`drawing_title_block@v1` for the original fields.
 
 `--schema` reads a value with a path separator, or ending in .json, .yaml or
 .yml, as a file. It reads anything else as a bank name. No lookup on disk

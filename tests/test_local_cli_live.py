@@ -75,9 +75,9 @@ def test_drawing_precision(read):
     assert "X.XX = ±0.010" in fields["general_tolerances"]["linear"]
 
 
-def test_drawing_v2_identifiers_and_specifications(read):
+def test_guide_rail_identifiers_and_specifications(read):
     drawing = BANK / "drawing_guide_rail.pdf"
-    fields = read(drawing.read_bytes(), load_schema("drawing_title_block@v2"))
+    fields = read(drawing.read_bytes(), load_schema("drawing_title_block@v3"))
     expected = json.loads(drawing.with_suffix(".expected.json").read_text())
     for key in (
         "drawing_number",

@@ -24,8 +24,6 @@ _DOCUMENT = {
     "bank:bank_statement@v1": _EXAMPLES / "john_smith_1000_2026_01.pdf",
     "bank:generic@v1": _EXAMPLES / "john_smith_1000_2026_01.pdf",
     "bank:rfq@v1": _EXAMPLES / "bank" / "rfq_ardent_letter_quote.pdf",
-    "bank:drawing_title_block@v1": _EXAMPLES / "bank" / "drawing_mounting_bracket_asme.pdf",
-    "bank:drawing_title_block@v2": _EXAMPLES / "bank" / "drawing_guide_rail.pdf",
     "bank:drawing_title_block@v3": _EXAMPLES / "bank" / "drawing_display_stand.pdf",
     "bank:clinical_trial_agreement@v1": _EXAMPLES / "bank" / "cta_pellucid_short.pdf",
 }

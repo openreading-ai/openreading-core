@@ -59,13 +59,11 @@
 
 ### Changed
 
-- `drawing_title_block` now selects v3. It adds five optional arrays for `parts`, `dimensions`, `surface_finishes`,
-  `general_requirements` and `special_requirements`. Derived dimensions require the printed components and an expression.
-  Use `drawing_title_block@v2` to keep the previous fields.
-- `drawing_title_block@v2` adds `buyer_part`, `aliases`, `sheet_number`, `sheet_size`
-  and the `fractional` and `straightness` fields inside `general_tolerances`.
-  Field descriptions ask readers to preserve revision zero, complete material and finish specifications and numbered notes.
-  The original schema remains available as `drawing_title_block@v1`.
+- `drawing_title_block` now selects v3, the only bundled drawing schema. Replace v1 or v2 pins with
+  `drawing_title_block@v3` before running an extraction. The old pins return an unknown schema error.
+  The schema covers buyer and alternate identifiers, sheet details, tolerances and numbered notes.
+  Optional arrays include `parts`, `dimensions`, `surface_finishes`, `general_requirements` and `special_requirements`.
+  Derived dimensions require the printed components and an expression.
 - `parse --extract` without `--schema` now adds the bank's `generic` schema to the request.
   The response reports `schema_ref: "bank:generic@v1"` even when a backend returns its own fields.
   A Python or HTTP request whose `extraction_schema` holds only `instructions` gets the same, and so does each `/v1/batch` item.

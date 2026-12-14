@@ -19,9 +19,8 @@ without registering it in Core. The response format stays the same across backen
 
 - Only bundled templates in `src/openreading/schema_bank/` resolve by name. Run `openreading schema list`
   to discover them. Use `--schema rfq` for the latest version or `--schema rfq@v1` to pin it.
-- `--schema drawing_title_block` selects v3. It adds optional parts, dimensions, surface textures and requirements.
+- `--schema drawing_title_block` selects v3. Use `drawing_title_block@v3` to pin the same version across readers.
   Match `dimensions[].part_id` to `parts[].id` within each result. Verify derived spans against their printed components.
-  Pin the same version across readers, such as `drawing_title_block@v2` for the previous fields.
 - Keep reusable customer schemas with the application as JSON or YAML. Pass a file with `--schema ./fields.yaml`.
   To adapt a template, run `openreading schema show rfq@v1 > my-rfq.json`.
   Edit the copy, then pass `--schema ./my-rfq.json`.
