@@ -21,36 +21,39 @@ from openreading.types.blocks import TypedField
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples" / "bank"
-NAMES = ["bank_statement", "clinical_trial_agreement", "drawing_title_block", "generic", "rfq"]
-DOMAIN = [n for n in NAMES if n != "generic"]
 COUNTS = {
-    "bank_statement": (7, 5, 2, 1),
-    "rfq": (5, 6, 3, 0),
-    "drawing_title_block": (6, 5, 2, 0),
-    "clinical_trial_agreement": (7, 7, 1, 0),
-    "generic": (0, 0, 0, 0),
+    "bank_statement@v1": (7, 5, 2, 1),
+    "clinical_trial_agreement@v1": (7, 7, 1, 0),
+    "drawing_title_block@v1": (6, 5, 2, 0),
+    "drawing_title_block@v2": (6, 6, 5, 0),
+    "generic@v1": (0, 0, 0, 0),
+    "rfq@v1": (5, 6, 3, 0),
 }
+NAMES = sorted({pin.split("@")[0] for pin in COUNTS})
+DOMAIN = [pin for pin in COUNTS if not pin.startswith("generic@")]
 # The expected records that prove each entry, as (entry, record file in examples/bank).
 RECORDS = [
-    ("rfq", "rfq_ardent_letter_quote.expected.json"),
-    ("drawing_title_block", "drawing_mounting_bracket_asme.expected.json"),
-    ("clinical_trial_agreement", "cta_pellucid_short.expected.json"),
-    ("bank_statement", "john_smith_1000_2026_01.bank_statement.expected.json"),
-    ("generic", "john_smith_1000_2026_01.generic.expected.json"),
+    ("rfq@v1", "rfq_ardent_letter_quote.expected.json"),
+    ("drawing_title_block@v1", "drawing_mounting_bracket_asme.expected.json"),
+    ("drawing_title_block@v2", "drawing_mounting_bracket_asme.expected.json"),
+    ("drawing_title_block@v2", "drawing_guide_rail.expected.json"),
+    ("clinical_trial_agreement@v1", "cta_pellucid_short.expected.json"),
+    ("bank_statement@v1", "john_smith_1000_2026_01.bank_statement.expected.json"),
+    ("generic@v1", "john_smith_1000_2026_01.generic.expected.json"),
 ]
 
 
-def _text(name: str) -> str:
-    return resources.files("openreading.schema_bank").joinpath(f"{name}.v1.yaml").read_text()
+def _text(pin: str) -> str:
+    filename = pin.replace("@", ".") + ".yaml"
+    return resources.files("openreading.schema_bank").joinpath(filename).read_text()
 
 
 # --- the entries ----------------------------------------------------------------------------
 
 
-def test_the_bank_holds_the_five_entries_at_v1():
-    assert [(e.name, e.version, e.ref) for e in entries()] == [
-        (n, 1, f"bank:{n}@v1") for n in NAMES
-    ]
+def test_the_bank_lists_every_version():
+    assert [e.ref for e in entries()] == [f"bank:{pin}" for pin in COUNTS]
+    assert {pin for pin, _ in RECORDS} == set(COUNTS)
 
 
 @pytest.mark.parametrize(("name", "counts"), sorted(COUNTS.items()))
@@ -59,16 +62,16 @@ def test_label_counts(name, counts):
     assert tuple(got[c] for c in ("critical", "expected", "optional", "ignore")) == counts
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_every_entry_loads_from_package_data_and_is_a_valid_json_schema(name):
+@pytest.mark.parametrize("pin", COUNTS)
+def test_every_entry_loads_from_package_data_and_is_a_valid_json_schema(pin):
     from jsonschema import validators
 
-    entry = resolve(name)
-    assert resources.files("openreading.schema_bank").joinpath(f"{name}.v1.yaml").is_file()
+    entry = resolve(pin)
+    assert _text(pin).startswith(f"# {pin.replace('@', '.')}: ")
     validators.validator_for(entry.schema).check_schema(entry.schema)
     assert entry.schema_hash == schema_hash(entry.schema)
     assert entry.purpose and entry.purpose == entry.purpose.strip()
-    assert entry.schema["title"] == name
+    assert entry.schema["title"] == entry.name
 
 
 @pytest.mark.parametrize("name", DOMAIN)
@@ -100,7 +103,7 @@ def test_no_two_labels_share_boilerplate_reason_text():
 
 
 def test_generic_carries_no_x_read_keyword_at_any_depth():
-    assert "x-read-" not in _text("generic")
+    assert "x-read-" not in _text("generic@v1")
     assert "x-read-" not in json.dumps(resolve("generic").schema)
 
 
@@ -121,7 +124,9 @@ def test_each_entry_accepts_its_expected_record(name, record):
         assert required in data
 
 
-@pytest.mark.parametrize("pdf", ["rfq_ardent_letter_quote", "drawing_mounting_bracket_asme"])
+@pytest.mark.parametrize(
+    "pdf", ["rfq_ardent_letter_quote", "drawing_mounting_bracket_asme", "drawing_guide_rail"]
+)
 def test_each_example_document_ships_with_its_record(pdf):
     assert (EXAMPLES / f"{pdf}.pdf").read_bytes().startswith(b"%PDF")
     assert (EXAMPLES / f"{pdf}.expected.json").is_file()
@@ -138,6 +143,58 @@ def test_rfq_deadline_matches_the_instant_printed_in_the_letter():
     assert datetime.fromisoformat(record["response_due"]) == datetime.fromisoformat(
         "2025-06-11T12:00:00-06:00"
     )
+
+
+def test_drawing_update_preserves_the_original_contract_and_critical_fields():
+    original = resolve("drawing_title_block@v1")
+    assert (
+        original.schema_hash
+        == "sha256:a0dd3ad38283cbd064020ff82085da18b4a2528db35fad4197ff66263cda18e2"
+    )
+    latest = resolve("drawing_title_block")
+    assert latest.ref == "bank:drawing_title_block@v2"
+    assert schema_bank.ref_for_hash(latest.schema_hash) == latest.ref
+    assert latest.schema == load_schema("drawing_title_block@v2")
+    assert latest.schema["required"] == original.schema["required"]
+    old, new = original.schema["properties"], latest.schema["properties"]
+    assert new.keys() - old.keys() == {"buyer_part", "aliases", "sheet_number", "sheet_size"}
+    for key, field in old.items():
+        assert new[key]["type"] == field["type"]
+        assert new[key]["x-read-criticality"] == field["x-read-criticality"]
+    for key in ("revision", "material", "finish", "notes"):
+        assert new[key]["description"] != old[key].get("description")
+    assert set(new["general_tolerances"]["properties"]) == {
+        "linear",
+        "angular",
+        "fractional",
+        "straightness",
+    }
+
+
+def test_drawing_v2_record_matches_the_printed_identifiers_and_notes():
+    from pypdf import PdfReader
+
+    drawing = EXAMPLES / "drawing_guide_rail.pdf"
+    pdf = PdfReader(drawing)
+    assert len(pdf.pages) == 1
+    text = " ".join(pdf.pages[0].extract_text().split())
+    data = json.loads(drawing.with_suffix(".expected.json").read_text())
+    assert data["revision"] == "0" and data["sheet_size"] == "B"
+    assert "SIZE B REV 0" in text
+    assert data["sheet_number"] == 2 and data["sheet_count"] == 3
+    assert "2 OF 3" in text
+    for key in ("drawing_number", "buyer_part", "material", "finish"):
+        assert data[key] in text
+    tolerances = data["general_tolerances"]
+    for value in [
+        *data["aliases"],
+        *data["notes"],
+        *tolerances["linear"],
+        tolerances["angular"],
+        tolerances["fractional"],
+        tolerances["straightness"],
+    ]:
+        assert value in text
 
 
 def test_the_examples_readme_names_every_proof_document():
@@ -325,9 +382,9 @@ def test_schema_list_prints_each_entry(capsys):
     assert main(["schema", "list"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].split()[:6] == ["NAME", "VERSION", "CRITICAL", "EXPECTED", "OPTIONAL", "IGNORE"]
-    rows = {line.split()[0]: line.split() for line in lines[1:]}
-    assert sorted(rows) == NAMES
-    assert rows["bank_statement"][1:6] == ["v1", "7", "5", "2", "1"]
+    rows = [line.split() for line in lines[1:]]
+    assert [f"{row[0]}@{row[1]}" for row in rows] == list(COUNTS)
+    assert rows[0][1:6] == ["v1", "7", "5", "2", "1"]
     assert resolve("rfq").purpose in "\n".join(lines)
 
 
@@ -339,7 +396,9 @@ def test_schema_list_json_is_the_entries_without_their_schema(capsys):
     assert set(got[0]) == {"name", "version", "ref", "purpose", "schema_hash", "label_counts"}
 
 
-@pytest.mark.parametrize("name", ["bank_statement", "rfq@v1", "generic"])
+@pytest.mark.parametrize(
+    "name", ["bank_statement", "rfq@v1", "generic", "drawing_title_block", "drawing_title_block@v1"]
+)
 def test_schema_show_prints_the_resolved_schema(name, capsys):
     assert main(["schema", "show", name]) == 0
     assert json.loads(capsys.readouterr().out) == resolve(name).schema

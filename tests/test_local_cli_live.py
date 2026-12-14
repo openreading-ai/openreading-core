@@ -4,7 +4,7 @@ Environment variables this module reads
 --------------------------------------
 Export OPENREADING_TEST_CODEX_MODEL or OPENREADING_TEST_CLAUDE_MODEL to select
 a model for the corresponding program in the live test lane. Each enabled
-program makes two bank reads and three fresh reads of each changed document.
+program makes three bank reads and three fresh reads of each changed document.
 """
 
 from __future__ import annotations
@@ -73,6 +73,26 @@ def test_drawing_precision(read):
     for key in ("drawing_number", "revision", "material", "finish", "units"):
         assert fields[key] == expected[key]
     assert "X.XX = ±0.010" in fields["general_tolerances"]["linear"]
+
+
+def test_drawing_v2_identifiers_and_specifications(read):
+    drawing = BANK / "drawing_guide_rail.pdf"
+    fields = read(drawing.read_bytes(), load_schema("drawing_title_block@v2"))
+    expected = json.loads(drawing.with_suffix(".expected.json").read_text())
+    for key in (
+        "drawing_number",
+        "buyer_part",
+        "aliases",
+        "revision",
+        "sheet_number",
+        "sheet_count",
+        "sheet_size",
+        "material",
+        "finish",
+        "general_tolerances",
+        "notes",
+    ):
+        assert fields[key] == expected[key], key
 
 
 @pytest.mark.parametrize("attempt", range(3))

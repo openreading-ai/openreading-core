@@ -137,14 +137,15 @@ Run `openreading schema list` to see the bank.
 | File | Pages | What it is | Proves |
 |---|---|---|---|
 | `bank/rfq_ardent_letter_quote.pdf` | 1 | a manufacturing request for quotation with line items and quantity breaks | `rfq` |
-| `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block` |
+| `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block@v1`, `drawing_title_block@v2` |
 | `bank/cta_pellucid_short.pdf` | 4 | a short clinical trial agreement with numbered clauses | `clinical_trial_agreement` |
+| `bank/drawing_guide_rail.pdf` | 1 | an individual sheet with alternate part numbers and a two-line finish specification | `drawing_title_block@v2` |
 | `john_smith_1000_2026_01.pdf` | 1 | the January statement above, read with a hand-written record for each schema | `bank_statement`, `generic` |
 
-All four are synthetic, and every name, number and amount in them is invented. The first three
+All five documents are synthetic. The first three
 come from the OpenReading lab's document generator, version 0.2.0, with seed 20261116 and the
 cases `rfq_letter_0000`, `dwg_asme_0000` and `cta_short_0000`. Their expected records sit
-beside the documents as `bank/<name>.expected.json`. The drawing and agreement use the
+beside the documents as `bank/<name>.expected.json`. The bracket drawing and agreement use the
 generator's original expected records.
 
 The January statement did not come from that generator, so its two records are written by hand:
@@ -154,6 +155,25 @@ every property the `bank_statement` schema requires.
 
 The RFQ letter specifies noon in Boise (UTC-06:00) for its June 11, 2025 deadline.
 Its expected record expresses the same instant in UTC as `2025-06-11T18:00:00Z`.
+
+### Drawing title blocks
+
+`--schema drawing_title_block` selects v2. Pin `drawing_title_block@v1` to repeat an earlier read with the original fields.
+Both versions require the drawing number and revision. You can inspect either version offline.
+
+```bash
+uv run openreading schema show drawing_title_block@v1
+uv run openreading schema show drawing_title_block@v2
+```
+
+The [guide rail drawing](bank/drawing_guide_rail.pdf) contains one PDF page marked sheet 2 of 3.
+Its [expected record](bank/drawing_guide_rail.expected.json) keeps revision `"0"` separate from sheet size `"B"`.
+It separates `buyer_part` from the drawing number and lists the two alternate identifiers in `aliases`.
+The finish spans two lines, and the second numbered note continues on the next line.
+
+After a read, look for `bank:drawing_title_block@v2` in `schema_check.schema_ref`.
+Read the printed limits under `typed_fields.general_tolerances.value.fractional` and
+`typed_fields.general_tolerances.value.straightness`. The schema leaves the application of those rules to the caller.
 
 ## Running them
 

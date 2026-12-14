@@ -7,13 +7,15 @@ the bank. This is the one curated catalog core ships (AGENTS.md, "What belongs i
 The contract
 ------------
 - **Entries.** Each entry is a YAML file in this package, named `NAME.vN.yaml`, and its first line
-  is a comment `# NAME.vN: PURPOSE` that carries the one-line purpose. The five entries are
+  is a comment `# NAME.vN: PURPOSE` that carries the one-line purpose. The five names are
   `generic`, `bank_statement`, `rfq`, `drawing_title_block` and `clinical_trial_agreement`. The
   file is a JSON Schema in YAML form. The same grammar and the same `schema_hash` apply as for a
   file you write yourself (`openreading.schema_io`).
 - **Versions.** `bank_statement` means the latest version of that name, and `bank_statement@v1`
   pins one. A released entry never changes in place, because a pinned name must keep meaning the
-  same fields. A content change ships as a new `.v2.yaml` file beside the old one.
+  same fields. For example, `drawing_title_block` now selects `drawing_title_block@v2`.
+  It adds buyer and alternate identifiers, sheet number and size, fractional limits and
+  straightness. Use `drawing_title_block@v1` to reproduce the original field set.
 - **Inclusion rule.** An entry enters the bank only with its own proof. It needs a synthetic
   example document in `examples/bank/` and an offline test that the schema accepts the expected
   record for that document. Each `x-read-criticality` label in a domain schema carries a YAML

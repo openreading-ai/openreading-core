@@ -701,6 +701,11 @@ never changes, so a pinned name keeps meaning the same fields. `generic` has
 no labels, and every other entry labels the fields its reader would act on and
 gives a reason beside each label.
 
+`drawing_title_block` selects v2. It adds `buyer_part`, `aliases`,
+`sheet_number` and `sheet_size`. Look under `general_tolerances` for the
+printed fractional and straightness limits. Pin `drawing_title_block@v1`
+for the original fields. Both versions require drawing_number and revision.
+
 `--schema` reads a value with a path separator, or ending in .json, .yaml or
 .yml, as a file. It reads anything else as a bank name. No lookup on disk
 decides, so `--schema rfq` is the bank's rfq even where a file named rfq sits
