@@ -55,11 +55,14 @@
 - `openreading schema list`, `schema list --json` and `schema show NAME`, with a new `openreading help schema` chapter on writing a schema.
 - `schema_check.schema_ref` reads `bank:NAME@vN` when the schema sent is an exact copy of a bank entry.
 - The `nuextract` backend translates a JSON Schema into its own template and passes a native template through unchanged.
-- Four synthetic documents in `examples/bank/` exercise the extraction schemas alongside their expected records.
+- Five synthetic documents in `examples/bank/` exercise the extraction schemas alongside their expected records.
 
 ### Changed
 
-- `drawing_title_block` now selects v2. It adds `buyer_part`, `aliases`, `sheet_number`, `sheet_size`
+- `drawing_title_block` now selects v3. It adds five optional arrays for `parts`, `dimensions`, `surface_finishes`,
+  `general_requirements` and `special_requirements`. Derived dimensions require the printed components and an expression.
+  Use `drawing_title_block@v2` to keep the previous fields.
+- `drawing_title_block@v2` adds `buyer_part`, `aliases`, `sheet_number`, `sheet_size`
   and the `fractional` and `straightness` fields inside `general_tolerances`.
   Field descriptions ask readers to preserve revision zero, complete material and finish specifications and numbered notes.
   The original schema remains available as `drawing_title_block@v1`.

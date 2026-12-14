@@ -26,6 +26,7 @@ COUNTS = {
     "clinical_trial_agreement@v1": (7, 7, 1, 0),
     "drawing_title_block@v1": (6, 5, 2, 0),
     "drawing_title_block@v2": (6, 6, 5, 0),
+    "drawing_title_block@v3": (6, 6, 10, 0),
     "generic@v1": (0, 0, 0, 0),
     "rfq@v1": (5, 6, 3, 0),
 }
@@ -37,6 +38,9 @@ RECORDS = [
     ("drawing_title_block@v1", "drawing_mounting_bracket_asme.expected.json"),
     ("drawing_title_block@v2", "drawing_mounting_bracket_asme.expected.json"),
     ("drawing_title_block@v2", "drawing_guide_rail.expected.json"),
+    ("drawing_title_block@v3", "drawing_mounting_bracket_asme.expected.json"),
+    ("drawing_title_block@v3", "drawing_guide_rail.expected.json"),
+    ("drawing_title_block@v3", "drawing_display_stand.expected.json"),
     ("clinical_trial_agreement@v1", "cta_pellucid_short.expected.json"),
     ("bank_statement@v1", "john_smith_1000_2026_01.bank_statement.expected.json"),
     ("generic@v1", "john_smith_1000_2026_01.generic.expected.json"),
@@ -125,7 +129,13 @@ def test_each_entry_accepts_its_expected_record(name, record):
 
 
 @pytest.mark.parametrize(
-    "pdf", ["rfq_ardent_letter_quote", "drawing_mounting_bracket_asme", "drawing_guide_rail"]
+    "pdf",
+    [
+        "rfq_ardent_letter_quote",
+        "drawing_mounting_bracket_asme",
+        "drawing_guide_rail",
+        "drawing_display_stand",
+    ],
 )
 def test_each_example_document_ships_with_its_record(pdf):
     assert (EXAMPLES / f"{pdf}.pdf").read_bytes().startswith(b"%PDF")
@@ -151,12 +161,13 @@ def test_drawing_update_preserves_the_original_contract_and_critical_fields():
         original.schema_hash
         == "sha256:a0dd3ad38283cbd064020ff82085da18b4a2528db35fad4197ff66263cda18e2"
     )
-    latest = resolve("drawing_title_block")
-    assert latest.ref == "bank:drawing_title_block@v2"
-    assert schema_bank.ref_for_hash(latest.schema_hash) == latest.ref
-    assert latest.schema == load_schema("drawing_title_block@v2")
-    assert latest.schema["required"] == original.schema["required"]
-    old, new = original.schema["properties"], latest.schema["properties"]
+    v2 = resolve("drawing_title_block@v2")
+    assert (
+        v2.schema_hash == "sha256:f71c514da03cf42a4ce84787cdd66dbcb1bdddc01d9143f63f7673d91b0d5586"
+    )
+    assert schema_bank.ref_for_hash(v2.schema_hash) == v2.ref
+    assert v2.schema["required"] == original.schema["required"]
+    old, new = original.schema["properties"], v2.schema["properties"]
     assert new.keys() - old.keys() == {"buyer_part", "aliases", "sheet_number", "sheet_size"}
     for key, field in old.items():
         assert new[key]["type"] == field["type"]
@@ -169,6 +180,43 @@ def test_drawing_update_preserves_the_original_contract_and_critical_fields():
         "fractional",
         "straightness",
     }
+
+
+def test_drawing_v3_only_adds_optional_groups_to_v2():
+    prior = load_schema("drawing_title_block@v2")
+    latest = resolve("drawing_title_block")
+    assert latest.ref == "bank:drawing_title_block@v3"
+    assert schema_bank.ref_for_hash(latest.schema_hash) == latest.ref
+    assert latest.schema == load_schema("drawing_title_block@v3")
+    assert latest.schema["required"] == prior["required"]
+    fields = latest.schema["properties"]
+    for name, field in prior["properties"].items():
+        assert fields[name] == field
+    added = fields.keys() - prior["properties"].keys()
+    assert added == {
+        "parts",
+        "dimensions",
+        "surface_finishes",
+        "general_requirements",
+        "special_requirements",
+    }
+    for name in added:
+        assert fields[name]["type"] == "array"
+        assert fields[name]["x-read-criticality"] == "optional"
+
+
+@pytest.mark.parametrize(
+    "invalid", [{"components": None}, {"components": ["4.000"]}, {"expression": None}]
+)
+def test_drawing_v3_requires_operands_and_an_expression_for_derived_spans(invalid):
+    fields = json.loads((EXAMPLES / "drawing_display_stand.expected.json").read_text())
+    span = next(d for d in fields["dimensions"] if d["source"] == "derived")
+    span.update(invalid)
+    check = check_typed_fields(
+        load_schema("drawing_title_block@v3"), {k: TypedField(value=v) for k, v in fields.items()}
+    )
+    assert not check.valid
+    assert any(f.path == "dimensions" and f.status == "invalid" for f in check.fields)
 
 
 def test_drawing_v2_record_matches_the_printed_identifiers_and_notes():
@@ -195,6 +243,23 @@ def test_drawing_v2_record_matches_the_printed_identifiers_and_notes():
         tolerances["straightness"],
     ]:
         assert value in text
+
+
+def test_drawing_v3_record_matches_the_parts_and_dimension_chain():
+    from pypdf import PdfReader
+
+    drawing = EXAMPLES / "drawing_display_stand.pdf"
+    text = " ".join(PdfReader(drawing).pages[0].extract_text().split())
+    data = json.loads(drawing.with_suffix(".expected.json").read_text())
+    assert [(p["id"], p["quantity"]) for p in data["parts"]] == [("A", 1), ("B", 2)]
+    for part in data["parts"]:
+        assert f"{part['id']} {part['name']} {part['quantity']} {part['quantity_basis']}" in text
+    length = next(d for d in data["dimensions"] if d["source"] == "derived")
+    assert length["part_id"] == "A" and length["value"] == "4.750"
+    assert length["value"] not in text
+    assert length["components"] == [".250", "4.000", ".500"]
+    assert all(value in text for value in length["components"])
+    assert length["expression"] == ".250 + 4.000 + .500"
 
 
 def test_the_examples_readme_names_every_proof_document():

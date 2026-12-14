@@ -13,9 +13,10 @@ The contract
   file you write yourself (`openreading.schema_io`).
 - **Versions.** `bank_statement` means the latest version of that name, and `bank_statement@v1`
   pins one. A released entry never changes in place, because a pinned name must keep meaning the
-  same fields. For example, `drawing_title_block` now selects `drawing_title_block@v2`.
-  It adds buyer and alternate identifiers, sheet number and size, fractional limits and
-  straightness. Use `drawing_title_block@v1` to reproduce the original field set.
+  same fields. For example, `drawing_title_block` selects `drawing_title_block@v3`.
+  It adds optional parts, dimensions, surface textures and general and special requirements.
+  A reader supplies the components and expression for a derived span. The caller verifies the arithmetic.
+  Pin `drawing_title_block@v2` for the previous fields or `drawing_title_block@v1` for the original set.
 - **Inclusion rule.** An entry enters the bank only with its own proof. It needs a synthetic
   example document in `examples/bank/` and an offline test that the schema accepts the expected
   record for that document. Each `x-read-criticality` label in a domain schema carries a YAML

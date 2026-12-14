@@ -198,7 +198,7 @@ Put the input before `--extract` because it accepts optional instructions.
 | Transcription with Claude Code or Codex | Omit both `--extract` and `--schema` | `document.markdown` and `document.text` |
 | General fields from unfamiliar documents | `--extract` | `typed_fields`, including `document_type.value` when available |
 | General fields with instructions | `--extract "Keep printed part numbers exactly as written"` | The same generic fields |
-| Drawing identifiers, sheet details and specifications | `--schema drawing_title_block` | [Drawing fields and example](examples/README.md#drawing-title-blocks) |
+| Drawing identifiers, specifications, parts and dimensions | `--schema drawing_title_block` | [Drawing fields and example](examples/README.md#drawing-title-blocks) |
 | Fields you specify | `--schema rfq` or `--schema ./fields.yaml` | `typed_fields` and `schema_check` |
 
 OpenReading adds the same [generic schema](src/openreading/schema_bank/generic.v1.yaml) to each request when you pass `--extract` alone.

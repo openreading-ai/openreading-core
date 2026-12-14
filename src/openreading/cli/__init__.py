@@ -701,10 +701,17 @@ never changes, so a pinned name keeps meaning the same fields. `generic` has
 no labels, and every other entry labels the fields its reader would act on and
 gives a reason beside each label.
 
-`drawing_title_block` selects v2. It adds `buyer_part`, `aliases`,
-`sheet_number` and `sheet_size`. Look under `general_tolerances` for the
-printed fractional and straightness limits. Pin `drawing_title_block@v1`
-for the original fields. Both versions require drawing_number and revision.
+`drawing_title_block` selects v3. All versions require the drawing number
+and revision. Five new arrays are optional in v3. Match a dimension's
+`part_id` in `typed_fields.dimensions.value` to the corresponding `id` in
+`typed_fields.parts.value`. For a derived span, check the reader's
+`components` and `expression` against the drawing. Look for textures in
+`surface_finishes` and instructions in `general_requirements` and
+`special_requirements`.
+
+Pin `drawing_title_block@v2` for buyer and alternate identifiers, sheet
+details and printed tolerance rules without the five arrays. Use
+`drawing_title_block@v1` for the original fields.
 
 `--schema` reads a value with a path separator, or ending in .json, .yaml or
 .yml, as a file. It reads anything else as a bank name. No lookup on disk

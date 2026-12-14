@@ -137,12 +137,13 @@ Run `openreading schema list` to see the bank.
 | File | Pages | What it is | Proves |
 |---|---|---|---|
 | `bank/rfq_ardent_letter_quote.pdf` | 1 | a manufacturing request for quotation with line items and quantity breaks | `rfq` |
-| `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block@v1`, `drawing_title_block@v2` |
+| `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block@v1`, `drawing_title_block@v2`, `drawing_title_block@v3` |
 | `bank/cta_pellucid_short.pdf` | 4 | a short clinical trial agreement with numbered clauses | `clinical_trial_agreement` |
-| `bank/drawing_guide_rail.pdf` | 1 | an individual sheet with alternate part numbers and a two-line finish specification | `drawing_title_block@v2` |
+| `bank/drawing_guide_rail.pdf` | 1 | an individual sheet with alternate part numbers and a two-line finish specification | `drawing_title_block@v2`, `drawing_title_block@v3` |
+| `bank/drawing_display_stand.pdf` | 1 | a base and two posts with a dimension chain across the base | `drawing_title_block@v3` |
 | `john_smith_1000_2026_01.pdf` | 1 | the January statement above, read with a hand-written record for each schema | `bank_statement`, `generic` |
 
-All five documents are synthetic. The first three
+All six documents are synthetic. The first three
 come from the OpenReading lab's document generator, version 0.2.0, with seed 20261116 and the
 cases `rfq_letter_0000`, `dwg_asme_0000` and `cta_short_0000`. Their expected records sit
 beside the documents as `bank/<name>.expected.json`. The bracket drawing and agreement use the
@@ -158,21 +159,34 @@ Its expected record expresses the same instant in UTC as `2025-06-11T18:00:00Z`.
 
 ### Drawing title blocks
 
-`--schema drawing_title_block` selects v2. Pin `drawing_title_block@v1` to repeat an earlier read with the original fields.
-Both versions require the drawing number and revision. You can inspect either version offline.
+`--schema drawing_title_block` selects v3. Pin the same version across readers when comparing results.
+All three versions require the drawing number and revision. You can inspect each version offline.
 
 ```bash
 uv run openreading schema show drawing_title_block@v1
 uv run openreading schema show drawing_title_block@v2
+uv run openreading schema show drawing_title_block@v3
 ```
 
+The [display stand drawing](bank/drawing_display_stand.pdf) shows a base and two posts per assembly.
+Its [expected record](bank/drawing_display_stand.expected.json) uses all five optional arrays added in v3.
+Look for `bank:drawing_title_block@v3` in `schema_check.schema_ref` and read the arrays under `typed_fields`.
+
+- Match each `dimensions.value` row's `part_id` to an `id` in `parts.value` within this response.
+  Detail A has a derived length of `4.750` inches from `.250 + 4.000 + .500`.
+  Check the printed spans against `components` and verify the arithmetic in `expression` before using the result.
+  Detail B has a printed length of `2.500` inches with a tolerance of `±.010`.
+- `surface_finishes.value` separates the general texture of `125` from `63` on the post's top face.
+  The coating stays in `finish.value`. A sheet with no coating specification can trigger a missing finish warning.
+- `general_requirements.value` contains the instruction to remove burrs. `special_requirements.value` records the material certificate requirement.
+
+Use `drawing_title_block@v2` for the previous field set or `drawing_title_block@v1` for the original fields.
 The [guide rail drawing](bank/drawing_guide_rail.pdf) contains one PDF page marked sheet 2 of 3.
 Its [expected record](bank/drawing_guide_rail.expected.json) keeps revision `"0"` separate from sheet size `"B"`.
 It separates `buyer_part` from the drawing number and lists the two alternate identifiers in `aliases`.
 The finish spans two lines, and the second numbered note continues on the next line.
 
-After a read, look for `bank:drawing_title_block@v2` in `schema_check.schema_ref`.
-Read the printed limits under `typed_fields.general_tolerances.value.fractional` and
+In v2 and v3, read the printed limits under `typed_fields.general_tolerances.value.fractional` and
 `typed_fields.general_tolerances.value.straightness`. The schema leaves the application of those rules to the caller.
 
 ## Running them

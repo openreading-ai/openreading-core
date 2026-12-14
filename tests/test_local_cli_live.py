@@ -4,7 +4,7 @@ Environment variables this module reads
 --------------------------------------
 Export OPENREADING_TEST_CODEX_MODEL or OPENREADING_TEST_CLAUDE_MODEL to select
 a model for the corresponding program in the live test lane. Each enabled
-program makes three bank reads and three fresh reads of each changed document.
+program makes five bank reads and three fresh reads of each changed document.
 """
 
 from __future__ import annotations
@@ -93,6 +93,20 @@ def test_drawing_v2_identifiers_and_specifications(read):
         "notes",
     ):
         assert fields[key] == expected[key], key
+
+
+def test_drawing_v3_keeps_quantities_and_derived_length_with_their_parts(read):
+    drawing = BANK / "drawing_display_stand.pdf"
+    fields = read(drawing.read_bytes(), load_schema("drawing_title_block@v3"))
+    assert [(p["id"], p["quantity"]) for p in fields["parts"]] == [("A", 1), ("B", 2)]
+    length = next(
+        d
+        for d in fields["dimensions"]
+        if d["part_id"] == "A" and d["dimension"] == "overall_length"
+    )
+    assert length["source"] == "derived" and length["value"] == "4.750"
+    assert length["components"] == [".250", "4.000", ".500"]
+    assert length["expression"].replace(" ", "") == ".250+4.000+.500"
 
 
 @pytest.mark.parametrize("attempt", range(3))
