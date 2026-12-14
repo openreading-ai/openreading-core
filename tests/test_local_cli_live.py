@@ -77,7 +77,7 @@ def test_drawing_precision(read):
 
 def test_guide_rail_identifiers_and_specifications(read):
     drawing = BANK / "drawing_guide_rail.pdf"
-    fields = read(drawing.read_bytes(), load_schema("drawing_title_block@v3"))
+    fields = read(drawing.read_bytes(), load_schema("drawing_title_block@v4"))
     expected = json.loads(drawing.with_suffix(".expected.json").read_text())
     for key in (
         "drawing_number",
@@ -97,7 +97,7 @@ def test_guide_rail_identifiers_and_specifications(read):
 
 def test_drawing_v3_keeps_quantities_and_derived_length_with_their_parts(read):
     drawing = BANK / "drawing_display_stand.pdf"
-    fields = read(drawing.read_bytes(), load_schema("drawing_title_block@v3"))
+    fields = read(drawing.read_bytes(), load_schema("drawing_title_block@v4"))
     assert [(p["id"], p["quantity"]) for p in fields["parts"]] == [("A", 1), ("B", 2)]
     length = next(
         d

@@ -55,12 +55,15 @@
 - `openreading schema list`, `schema list --json` and `schema show NAME`, with a new `openreading help schema` chapter on writing a schema.
 - `schema_check.schema_ref` reads `bank:NAME@vN` when the schema sent is an exact copy of a bank entry.
 - The `nuextract` backend translates a JSON Schema into its own template and passes a native template through unchanged.
-- Five synthetic documents in `examples/bank/` exercise the extraction schemas alongside their expected records.
+- Seven synthetic documents in `examples/bank/` exercise the extraction schemas alongside their expected records.
 
 ### Changed
 
-- `drawing_title_block` now selects v3, the only bundled drawing schema. Replace v1 or v2 pins with
-  `drawing_title_block@v3` before running an extraction. The old pins return an unknown schema error.
+- The bank now ships only `drawing_title_block@v4` and `rfq@v2` for those two names.
+  Bare names select these versions. Retired pins return an unknown schema error.
+  Each RFQ line accepts a printed part number, a drawing reference or both.
+  Drawing records distinguish bore diameters and separate assembly, part and exposed projection measurements.
+  Optional fields describe referenced drawings, handling markings and the availability of material and finish specifications.
   The schema covers buyer and alternate identifiers, sheet details, tolerances and numbered notes.
   Optional arrays include `parts`, `dimensions`, `surface_finishes`, `general_requirements` and `special_requirements`.
   Derived dimensions require the printed components and an expression.

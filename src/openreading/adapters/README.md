@@ -494,7 +494,7 @@ result = openreading.run(
     extraction_schema={"json_schema": openreading.load_schema("rfq")},
 )
 print(result["backend"]["id"], result["schema_check"]["schema_ref"])
-# codex-read bank:rfq@v1
+# codex-read bank:rfq@v2
 ```
 
 Use `extraction_schema={}` to request generic fields. Omit the argument altogether for transcription.

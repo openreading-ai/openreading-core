@@ -508,7 +508,7 @@ When raw output is included, `backend_raw.payload.requested_model` identifies th
 Inspect `backend_raw.payload.model` for a reported model and `backend_raw.payload.cli_version` for the executable version.
 A missing model report leaves the resolved identity unknown, even when `backend.version` contains a name.
 
-For example, `schema_check.schema_ref` equal to `bank:drawing_title_block@v3` identifies the requested extraction schema.
+For example, `schema_check.schema_ref` equal to `bank:drawing_title_block@v4` identifies the requested extraction schema.
 The reader determines the values. Validation checks structure and field presence without checking the document for factual accuracy.
 Record your OpenReading package version separately when you need to reproduce a run.
 

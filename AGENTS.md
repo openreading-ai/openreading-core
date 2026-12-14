@@ -18,11 +18,15 @@ object that describes the fields you want. Customers can supply a different sche
 without registering it in Core. The response format stays the same across backends.
 
 - Only bundled templates in `src/openreading/schema_bank/` resolve by name. Run `openreading schema list`
-  to discover them. Use `--schema rfq` for the latest version or `--schema rfq@v1` to pin it.
-- `--schema drawing_title_block` selects v3. Use `drawing_title_block@v3` to pin the same version across readers.
+  to discover them. Use `--schema rfq` for the latest version or `--schema rfq@v2` to pin it.
+- `--schema drawing_title_block` selects v4. Use `drawing_title_block@v4` to pin the same version across readers.
+  Request one drawing at a time. Use `dimensions[].scope` for the assembly, individual part or exposed projection.
+  Preserve `internal_diameter` separately from `overall_diameter`. Keep handling markings separate from export classifications.
+  Inspect `material_status` and `finish_status` alongside the warnings. Neither status substitutes for a missing specification.
+  An RFQ line can carry `drawing_ref`, `part_number` or both. Check the description for quantities and references.
   Match `dimensions[].part_id` to `parts[].id` within each result. Verify derived spans against their printed components.
 - Keep reusable customer schemas with the application as JSON or YAML. Pass a file with `--schema ./fields.yaml`.
-  To adapt a template, run `openreading schema show rfq@v1 > my-rfq.json`.
+  To adapt a template, run `openreading schema show rfq@v2 > my-rfq.json`.
   Edit the copy, then pass `--schema ./my-rfq.json`.
   Keep the schema file outside the input folder so the reader never receives it as a document.
 - In Python, pass `extraction_schema={"json_schema": schema}` to `openreading.run()`. Your application can

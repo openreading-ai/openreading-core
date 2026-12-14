@@ -137,13 +137,15 @@ Run `openreading schema list` to see the bank.
 | File | Pages | What it is | Proves |
 |---|---|---|---|
 | `bank/rfq_ardent_letter_quote.pdf` | 1 | a manufacturing request for quotation with line items and quantity breaks | `rfq` |
-| `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block@v3` |
+| `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block@v4` |
 | `bank/cta_pellucid_short.pdf` | 4 | a short clinical trial agreement with numbered clauses | `clinical_trial_agreement` |
-| `bank/drawing_guide_rail.pdf` | 1 | an individual sheet with alternate part numbers and a two-line finish specification | `drawing_title_block@v3` |
-| `bank/drawing_display_stand.pdf` | 1 | a base and two posts with a dimension chain across the base | `drawing_title_block@v3` |
+| `bank/drawing_guide_rail.pdf` | 1 | an individual sheet with alternate part numbers and a two-line finish specification | `drawing_title_block@v4` |
+| `bank/drawing_display_stand.pdf` | 1 | a base and two posts with a dimension chain across the base | `drawing_title_block@v4` |
+| `bank/drawing_cable_guide.pdf` | 1 | a sleeve with a bore, exposed projection and referenced drawing | `drawing_title_block@v4` |
+| `bank/rfq_drawing_reference.pdf` | 1 | a product identified by drawing number in the description | `rfq@v2` |
 | `john_smith_1000_2026_01.pdf` | 1 | the January statement above, read with a hand-written record for each schema | `bank_statement`, `generic` |
 
-All six documents are synthetic. The first three
+All eight documents are synthetic. The first three
 come from the OpenReading lab's document generator, version 0.2.0, with seed 20261116 and the
 cases `rfq_letter_0000`, `dwg_asme_0000` and `cta_short_0000`. Their expected records sit
 beside the documents as `bank/<name>.expected.json`. The bracket drawing and agreement use the
@@ -157,18 +159,30 @@ every property the `bank_statement` schema requires.
 The RFQ letter specifies noon in Boise (UTC-06:00) for its June 11, 2025 deadline.
 Its expected record expresses the same instant in UTC as `2025-06-11T18:00:00Z`.
 
+The [drawing-only request](bank/rfq_drawing_reference.pdf) gives the count and drawing reference in its description.
+Its [record](bank/rfq_drawing_reference.expected.json) carries `quantities: [30]` and `drawing_ref: CG-021`.
+The `rfq@v2` schema accepts a part number, a drawing reference or both for each line.
+
 ### Drawing title blocks
 
-`--schema drawing_title_block` selects v3. Use `--schema drawing_title_block@v3` to pin the same version across readers.
+`--schema drawing_title_block` selects v4. Use `--schema drawing_title_block@v4` to pin the same version across readers.
 The schema requires the drawing number and revision. You can inspect the fields offline.
 
 ```bash
-uv run openreading schema show drawing_title_block@v3
+uv run openreading schema show drawing_title_block@v4
 ```
 
+Request one drawing per extraction. The [cable guide](bank/drawing_cable_guide.pdf) matches the RFQ above.
+Its [record](bank/drawing_cable_guide.expected.json) shows a sleeve with an 8.0 mm bore and 16.0 mm outside diameter.
+The 20.0 mm sleeve has a 14.0 mm exposed projection. Check `scope` before using either measurement.
+The sleeve reference belongs in `referenced_drawings`. The internal-use label belongs in `document_markings`.
+
+Check `material_status` and `finish_status` for shared, part-specific, unstated or unreadable specifications.
+A status leaves the original critical-field check intact. A missing finish can still require review.
+
 The [display stand drawing](bank/drawing_display_stand.pdf) shows a base and two posts per assembly.
-Its [expected record](bank/drawing_display_stand.expected.json) uses all five optional arrays added in v3.
-Look for `bank:drawing_title_block@v3` in `schema_check.schema_ref` and read the arrays under `typed_fields`.
+Its [expected record](bank/drawing_display_stand.expected.json) shows the part, dimension, texture and requirement arrays.
+Look for `bank:drawing_title_block@v4` in `schema_check.schema_ref` and read the arrays under `typed_fields`.
 
 - Match each `dimensions.value` row's `part_id` to an `id` in `parts.value` within this response.
   Detail A has a derived length of `4.750` inches from `.250 + 4.000 + .500`.

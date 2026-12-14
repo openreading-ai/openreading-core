@@ -24,18 +24,20 @@ EXAMPLES = ROOT / "examples" / "bank"
 COUNTS = {
     "bank_statement@v1": (7, 5, 2, 1),
     "clinical_trial_agreement@v1": (7, 7, 1, 0),
-    "drawing_title_block@v3": (6, 6, 10, 0),
+    "drawing_title_block@v4": (6, 6, 14, 0),
     "generic@v1": (0, 0, 0, 0),
-    "rfq@v1": (5, 6, 3, 0),
+    "rfq@v2": (5, 6, 3, 0),
 }
 NAMES = sorted({pin.split("@")[0] for pin in COUNTS})
 DOMAIN = [pin for pin in COUNTS if not pin.startswith("generic@")]
 # The expected records that prove each entry, as (entry, record file in examples/bank).
 RECORDS = [
-    ("rfq@v1", "rfq_ardent_letter_quote.expected.json"),
-    ("drawing_title_block@v3", "drawing_mounting_bracket_asme.expected.json"),
-    ("drawing_title_block@v3", "drawing_guide_rail.expected.json"),
-    ("drawing_title_block@v3", "drawing_display_stand.expected.json"),
+    ("rfq@v2", "rfq_drawing_reference.expected.json"),
+    ("drawing_title_block@v4", "drawing_cable_guide.expected.json"),
+    ("rfq@v2", "rfq_ardent_letter_quote.expected.json"),
+    ("drawing_title_block@v4", "drawing_mounting_bracket_asme.expected.json"),
+    ("drawing_title_block@v4", "drawing_guide_rail.expected.json"),
+    ("drawing_title_block@v4", "drawing_display_stand.expected.json"),
     ("clinical_trial_agreement@v1", "cta_pellucid_short.expected.json"),
     ("bank_statement@v1", "john_smith_1000_2026_01.bank_statement.expected.json"),
     ("generic@v1", "john_smith_1000_2026_01.generic.expected.json"),
@@ -130,6 +132,8 @@ def test_each_entry_accepts_its_expected_record(name, record):
         "drawing_mounting_bracket_asme",
         "drawing_guide_rail",
         "drawing_display_stand",
+        "drawing_cable_guide",
+        "rfq_drawing_reference",
     ],
 )
 def test_each_example_document_ships_with_its_record(pdf):
@@ -150,15 +154,15 @@ def test_rfq_deadline_matches_the_instant_printed_in_the_letter():
     )
 
 
-def test_drawing_name_and_pin_resolve_to_the_same_v3_schema():
+def test_drawing_name_and_pin_resolve_to_the_same_v4_schema():
     latest = resolve("drawing_title_block")
-    assert latest.ref == "bank:drawing_title_block@v3"
+    assert latest.ref == "bank:drawing_title_block@v4"
     assert (
         latest.schema_hash
-        == "sha256:ebcd18de00ee1c6c7abe8cceaea6866adad04cb4d715e3c10cf96eefa32e975c"
+        == "sha256:4a29305bcc8b3fb01d48f8a10bf68ec83449531fbbd9a6e371522508a51bd282"
     )
     assert schema_bank.ref_for_hash(latest.schema_hash) == latest.ref
-    assert latest.schema == load_schema("drawing_title_block@v3")
+    assert latest.schema == load_schema("drawing_title_block@v4")
     assert set(latest.schema["required"]) == {"drawing_number", "revision"}
     fields = latest.schema["properties"]
     for name in (
@@ -167,13 +171,15 @@ def test_drawing_name_and_pin_resolve_to_the_same_v3_schema():
         "surface_finishes",
         "general_requirements",
         "special_requirements",
+        "document_markings",
+        "referenced_drawings",
     ):
         assert fields[name]["type"] == "array"
         assert fields[name]["x-read-criticality"] == "optional"
 
 
-@pytest.mark.parametrize("version", [1, 2])
-def test_retired_drawing_pins_do_not_silently_select_v3(version):
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_retired_drawing_pins_do_not_silently_select_v4(version):
     with pytest.raises(UnknownSchemaError):
         load_schema(f"drawing_title_block@v{version}")
 
@@ -181,12 +187,12 @@ def test_retired_drawing_pins_do_not_silently_select_v3(version):
 @pytest.mark.parametrize(
     "invalid", [{"components": None}, {"components": ["4.000"]}, {"expression": None}]
 )
-def test_drawing_v3_requires_operands_and_an_expression_for_derived_spans(invalid):
+def test_drawing_v4_requires_operands_and_an_expression_for_derived_spans(invalid):
     fields = json.loads((EXAMPLES / "drawing_display_stand.expected.json").read_text())
     span = next(d for d in fields["dimensions"] if d["source"] == "derived")
     span.update(invalid)
     check = check_typed_fields(
-        load_schema("drawing_title_block@v3"), {k: TypedField(value=v) for k, v in fields.items()}
+        load_schema("drawing_title_block@v4"), {k: TypedField(value=v) for k, v in fields.items()}
     )
     assert not check.valid
     assert any(f.path == "dimensions" and f.status == "invalid" for f in check.fields)
@@ -218,7 +224,7 @@ def test_guide_rail_record_matches_the_printed_identifiers_and_notes():
         assert value in text
 
 
-def test_drawing_v3_record_matches_the_parts_and_dimension_chain():
+def test_drawing_v4_record_matches_the_parts_and_dimension_chain():
     from pypdf import PdfReader
 
     drawing = EXAMPLES / "drawing_display_stand.pdf"
@@ -252,10 +258,10 @@ def test_a_bare_name_is_the_latest_and_a_pin_is_that_version():
 
 def test_a_bare_name_picks_the_highest_version(monkeypatch):
     base = resolve("rfq")
-    newer = schema_bank.BankEntry("rfq", 2, "p", "sha256:x", base.label_counts, {"title": "v2"})
+    newer = schema_bank.BankEntry("rfq", 3, "p", "sha256:x", base.label_counts, {"title": "v3"})
     monkeypatch.setattr(schema_bank, "_load", lambda: (base, newer))
-    assert resolve("rfq").version == 2
-    assert resolve("rfq@v1").version == 1
+    assert resolve("rfq").version == 3
+    assert resolve("rfq@v2").version == 2
 
 
 @pytest.mark.parametrize(
@@ -325,7 +331,7 @@ def test_load_schema_returns_the_bank_entry_for_a_name(tmp_path, monkeypatch):
     (tmp_path / "rfq").write_text('{"type": "object", "properties": {"x": {}}}')
     monkeypatch.chdir(tmp_path)
     assert load_schema("rfq") == resolve("rfq").schema
-    assert load_schema("rfq@v1") == resolve("rfq").schema
+    assert load_schema("rfq@v2") == resolve("rfq").schema
 
 
 def test_load_schema_reads_a_file_by_separator_or_suffix(tmp_path, monkeypatch):
@@ -435,7 +441,7 @@ def test_schema_list_json_is_the_entries_without_their_schema(capsys):
 
 
 @pytest.mark.parametrize(
-    "name", ["bank_statement", "rfq@v1", "generic", "drawing_title_block", "drawing_title_block@v3"]
+    "name", ["bank_statement", "rfq@v2", "generic", "drawing_title_block", "drawing_title_block@v4"]
 )
 def test_schema_show_prints_the_resolved_schema(name, capsys):
     assert main(["schema", "show", name]) == 0
@@ -510,8 +516,8 @@ def _ref_for(schema):
 
 def test_schema_ref_comes_from_a_hash_match():
     ref, digest = _ref_for(resolve("rfq").schema)
-    assert ref == "bank:rfq@v1" and digest == resolve("rfq").schema_hash
-    assert schema_bank.ref_for_hash(digest) == "bank:rfq@v1"
+    assert ref == "bank:rfq@v2" and digest == resolve("rfq").schema_hash
+    assert schema_bank.ref_for_hash(digest) == "bank:rfq@v2"
     assert schema_bank.ref_for_hash("sha256:" + "0" * 64) is None
 
 
@@ -523,7 +529,7 @@ def test_a_user_schema_has_no_ref_and_an_exact_copy_has_one(tmp_path):
     assert _ref_for(edited)[0] is None
     copy = tmp_path / "copy.json"
     copy.write_text(json.dumps(resolve("rfq").schema))
-    assert _ref_for(load_schema(str(copy)))[0] == "bank:rfq@v1"
+    assert _ref_for(load_schema(str(copy)))[0] == "bank:rfq@v2"
 
 
 # --- replay ----------------------------------------------------------------------------------
@@ -554,3 +560,93 @@ def test_a_replay_returns_the_journaled_schema_after_the_bank_file_changes(tmp_p
     assert replayed.extraction_schema is not None
     assert replayed.extraction_schema.json_schema == schema
     assert schema["properties"]["rfq_number"]["x-read-criticality"] == "critical"
+
+
+def test_retired_rfq_pin_is_not_reinterpreted():
+    with pytest.raises(UnknownSchemaError):
+        load_schema("rfq@v1")
+
+
+@pytest.mark.parametrize(
+    "identifiers, valid",
+    [
+        ({"part_number": "P-05"}, True),
+        ({"drawing_ref": "DG-006"}, True),
+        ({"part_number": "P-05", "drawing_ref": "DG-006"}, True),
+        ({}, False),
+        ({"drawing_ref": "  "}, False),
+        ({"part_number": ""}, False),
+    ],
+)
+def test_rfq_identifies_a_line_with_either_printed_reference(identifiers, valid):
+    fields = json.loads((EXAMPLES / "rfq_ardent_letter_quote.expected.json").read_text())
+    fields["line_items"] = [{"line": "1", "quantities": [30], **identifiers}]
+    check = check_typed_fields(
+        load_schema("rfq"), {k: TypedField(value=v) for k, v in fields.items()}
+    )
+    assert check.valid == valid
+    assert check.critical_ok == valid
+
+
+def test_drawing_status_does_not_supply_missing_specs():
+    fields = json.loads((EXAMPLES / "drawing_display_stand.expected.json").read_text())
+    del fields["finish"], fields["material"]
+    fields.update(material_status="per_part", finish_status="not_stated")
+    fields["parts"][0]["material"] = "Steel"
+    check = check_typed_fields(
+        load_schema("drawing_title_block"), {k: TypedField(value=v) for k, v in fields.items()}
+    )
+    assert check.valid and not check.critical_ok
+    assert {
+        f.path for f in check.fields if f.status == "missing" and f.criticality == "critical"
+    } == {"material", "finish"}
+
+
+def test_drawing_and_rfq_examples_link_by_drawing_alone():
+    from pypdf import PdfReader
+
+    def example(stem):
+        pdf = EXAMPLES / f"{stem}.pdf"
+        text = " ".join(PdfReader(pdf).pages[0].extract_text().split())
+        return json.loads(pdf.with_suffix(".expected.json").read_text()), text
+
+    drawing, print_text = example("drawing_cable_guide")
+    request, letter = example("rfq_drawing_reference")
+    line = request["line_items"][0]
+    assert line["drawing_ref"] == drawing["drawing_number"]
+    assert "part_number" not in line
+    assert line["drawing_ref"] in letter and str(line["quantities"][0]) in letter
+    assert drawing["referenced_drawings"][0]["drawing_number"] in print_text
+    assert drawing["document_markings"][0] in print_text
+    assert "export_control" not in drawing
+    spans = drawing["dimensions"]
+    assert {span["scope"] for span in spans} == {"part", "assembly", "projection"}
+    assert any(d["dimension"] == "internal_diameter" for d in spans)
+    assert all(d["value"] in print_text for d in spans)
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("material_status", "assumed"),
+        ("finish_status", "unknown"),
+        (
+            "dimensions",
+            [
+                {
+                    "scope": "not_sure",
+                    "dimension": "internal_diameter",
+                    "value": "5",
+                    "source": "printed",
+                }
+            ],
+        ),
+        ("referenced_drawings", [{"revision": "2"}]),
+    ],
+)
+def test_drawing_rejects_unrecognized_status_scope_or_unidentified_reference(key, value):
+    fields = json.loads((EXAMPLES / "drawing_display_stand.expected.json").read_text())
+    fields[key] = value
+    assert not check_typed_fields(
+        load_schema("drawing_title_block"), {k: TypedField(value=v) for k, v in fields.items()}
+    ).valid

@@ -700,13 +700,23 @@ NAME selects the latest version. NAME@vN pins a version from `schema list`.
 An unavailable pin returns an error. The `generic` schema has no labels.
 Every other entry gives a reason beside each criticality label.
 
-`drawing_title_block` selects v3. Pin it with `drawing_title_block@v3`.
+`drawing_title_block` selects v4. Pin it with `drawing_title_block@v4`.
 The schema requires the drawing number and revision. Match a dimension's
 `part_id` in `typed_fields.dimensions.value` to the corresponding `id` in
 `typed_fields.parts.value`. For a derived span, check the reader's
 `components` and `expression` against the drawing. Look for textures in
 `surface_finishes` and instructions in `general_requirements` and
 `special_requirements`.
+
+Read one drawing per request. A dimension's `scope` can distinguish a
+part, an assembly and an exposed projection. Use `internal_diameter` for
+the bore. Check `referenced_drawings` and `document_markings` separately.
+A `material_status` or `finish_status` can explain a missing specification.
+The critical check still reports that specification as missing.
+
+`rfq` selects `rfq@v2`. Each line needs a `part_number`, a `drawing_ref`
+or both. A buyer can print the drawing number and requested quantity in
+the description even when the quantity column is empty.
 
 `--schema` reads a value with a path separator, or ending in .json, .yaml or
 .yml, as a file. It reads anything else as a bank name. No lookup on disk
@@ -755,7 +765,7 @@ An annotated schema, saved as invoice.yaml. Quote a date such as
       --schema ./invoice.yaml > out.json
     jq -c '.schema_check | {schema_ref, valid, critical_ok}' out.json
 
-`schema_ref` is `bank:rfq@v1` when the schema you sent is exactly a bank entry
+`schema_ref` is `bank:rfq@v2` when the schema you sent is exactly a bank entry
 and null for your own. `schema list --json` prints the entries as data
 without their schemas.
 

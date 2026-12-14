@@ -1,0 +1,99 @@
+{
+  "drawing_number": "CG-021",
+  "revision": "A",
+  "title": "CABLE GUIDE",
+  "units": "mm",
+  "sheet_number": 1,
+  "sheet_count": 1,
+  "material": "ALUMINUM 6061-T6",
+  "material_status": "specified",
+  "finish": "CLEAR ANODIZE",
+  "finish_status": "specified",
+  "general_tolerances": {
+    "linear": [
+      "X.X = ±0.1 mm"
+    ],
+    "angular": "ANGLES ±1°"
+  },
+  "document_markings": [
+    "INTERNAL USE ONLY"
+  ],
+  "parts": [
+    {
+      "id": "1",
+      "name": "BASE",
+      "quantity": 1,
+      "quantity_basis": "PER ASSEMBLY"
+    },
+    {
+      "id": "2",
+      "name": "SLEEVE",
+      "quantity": 1,
+      "quantity_basis": "PER ASSEMBLY"
+    }
+  ],
+  "referenced_drawings": [
+    {
+      "drawing_number": "CG-008",
+      "revision": "B",
+      "part_id": "2"
+    }
+  ],
+  "dimensions": [
+    {
+      "scope": "assembly",
+      "dimension": "overall_height",
+      "value": "20.0",
+      "source": "printed",
+      "unit": "mm",
+      "view": "Section A-A, top of sleeve to underside of base"
+    },
+    {
+      "scope": "part",
+      "dimension": "overall_length",
+      "value": "20.0",
+      "source": "printed",
+      "unit": "mm",
+      "view": "Item 2, full sleeve length",
+      "part_id": "2"
+    },
+    {
+      "scope": "part",
+      "dimension": "overall_diameter",
+      "value": "16.0",
+      "source": "printed",
+      "unit": "mm",
+      "view": "Section A-A, sleeve exterior",
+      "part_id": "2"
+    },
+    {
+      "scope": "part",
+      "dimension": "internal_diameter",
+      "value": "8.0",
+      "source": "printed",
+      "unit": "mm",
+      "view": "Section A-A, sleeve bore",
+      "part_id": "2"
+    },
+    {
+      "scope": "projection",
+      "dimension": "overall_height",
+      "value": "14.0",
+      "source": "printed",
+      "unit": "mm",
+      "view": "Section A-A, sleeve above upper base face",
+      "part_id": "2"
+    }
+  ],
+  "general_requirements": [
+    {
+      "text": "DO NOT SCALE"
+    }
+  ],
+  "special_requirements": [
+    {
+      "text": "FLUSH WITH UNDERSIDE OF BASE",
+      "part_id": "2"
+    }
+  ]
+}

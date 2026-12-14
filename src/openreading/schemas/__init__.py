@@ -175,7 +175,7 @@ readers the field paths, optional-value rules, and distinctions between outer re
 - ``schema_check`` (v0.4): how ``typed_fields`` measure up against the request's
   ``extraction_schema.json_schema``, present whenever the request carried one and a response
   came back. It holds ``schema_hash``, ``schema_ref`` (a bank name such as
-  ``bank:rfq@v1`` when the schema is exactly a bank entry, else null),
+  ``bank:rfq@v2`` when the schema is exactly a bank entry, else null),
   ``valid``, ``critical_ok``, ``fields[]`` (``path``, ``criticality``, ``status``), ``extra``,
   up to 50 ``errors[]`` and ``formats_unchecked``. ``openreading.derive.fields`` defines every
   rule, and ``openreading.router.finalize`` attaches it. The check reports and never acts.

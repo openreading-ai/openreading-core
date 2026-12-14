@@ -130,6 +130,6 @@ def add_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser)
         description="Print one bank schema as JSON, with its x-read-criticality labels.",
     )
     show_p.add_argument(
-        "name", metavar="NAME", help="a bank name such as rfq, or rfq@v1 to pin a version"
+        "name", metavar="NAME", help="a bank name such as rfq, or rfq@v2 to pin a version"
     )
     show_p.set_defaults(func=cmd_schema_show)

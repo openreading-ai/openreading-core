@@ -1,7 +1,8 @@
-# drawing_title_block.v3: Drawing identifiers, specifications, parts, outside dimensions, surface finishes and requirements.
+# drawing_title_block.v4: One drawing with parts, dimensions, referenced drawings, specifications and markings.
 $schema: https://json-schema.org/draft/2020-12/schema
 title: drawing_title_block
 description: >-
+  Read one drawing. Keep other drawings separate, even when they share a part or title.
   Inspect the whole sheet, including graphical symbols, handwritten annotations, small print and separate views.
   Keep sheet-wide defaults and all explicit alternatives. Associate local exceptions with their indicated targets.
   Preserve identifiers and numerical precision exactly. Leave illegible or unsupported fields absent, even when required.
@@ -51,6 +52,22 @@ properties:
       Preserve the process, specification, class and each layer with its printed thickness, units and trailing zeros.
       Keep surface roughness distinct from coating thickness.
     x-read-criticality: critical  # critical: a missing coating layer can change the required finishing process
+  material_status:
+    type: string
+    enum: [specified, per_part, not_stated, unreadable]
+    description: >-
+      Use specified for a legible shared material and per_part when only the parts list or local callouts specify materials.
+      Use not_stated after checking the whole drawing or unreadable for an illegible specification.
+      Keep individual specifications in parts and leave material absent when no shared material is readable.
+    x-read-criticality: optional  # optional: an assembly can specify different materials for its components
+  finish_status:
+    type: string
+    enum: [specified, per_part, not_stated, unreadable]
+    description: >-
+      Use specified for a legible shared treatment, including an explicit instruction to leave surfaces untreated.
+      Use per_part when only individual parts specify treatments, not_stated when none appear, or unreadable for illegible text.
+      Keep texture symbols in surface_finishes. Never supply a finish from a roughness symbol or a status.
+    x-read-criticality: optional  # optional: a drawing can state a surface texture without any coating instruction
   general_tolerances:
     type: object
     description: >-
@@ -115,6 +132,42 @@ properties:
     type: string
     description: ITAR or EAR marking text if present
     x-read-criticality: expected  # expected: markings can govern who may receive the drawing
+  document_markings:
+    type: array
+    items:
+      type: string
+      minLength: 1
+    description: >-
+      Transcribe each distinct handling, confidentiality or distribution marking on this drawing, such as RESTRICTED.
+      Never infer an export classification from a handling label. Keep explicit ITAR or EAR text in export_control.
+    x-read-criticality: optional  # optional: markings can govern distribution without identifying an export regime
+  referenced_drawings:
+    type: array
+    description: >-
+      Record only drawings explicitly referenced by this drawing, including named details with no printed number.
+      Keep each reference separate from the current drawing, its aliases and unrelated pages in the packet.
+    x-read-criticality: optional  # optional: a self-contained drawing can omit external references
+    items:
+      type: object
+      if:
+        required: [drawing_number]
+      else:
+        required: [title]
+      properties:
+        drawing_number:
+          type: string
+          pattern: '\S'
+          description: Preserve the referenced drawing number exactly as printed, including punctuation and leading zeros.
+        title:
+          type: string
+          pattern: '\S'
+          description: Copy the referenced drawing title when printed. Leave the number absent for a title-only reference.
+        revision:
+          type: string
+          description: Copy a revision only when the reference explicitly supplies one.
+        part_id:
+          type: string
+          description: Match parts[].id only when the drawing explicitly links this reference to a particular part.
   parts:
     type: array
     x-read-criticality: optional  # optional: a sheet can show a single unnamed object or several identified details
@@ -122,7 +175,7 @@ properties:
       Give one row per distinct physical part, labeled detail or variant in drawing order.
       Combine views and repeated copies of the same part. Keep mirror variants separate.
       Exclude feature labels, diameter tables, alternative materials and revision marks from the part count.
-      Leave the quantity absent unless the drawing gives a piece count for that part.
+      Read counts from labeled parts tables or explicit piece notes. Leave the quantity absent without a printed count.
     items:
       type: object
       required: [id]
@@ -159,7 +212,8 @@ properties:
     type: array
     x-read-criticality: optional  # optional: a drawing can omit outside spans or show only a partial view
     description: >-
-      Read each part's overall outside spans across the views. Keep distinct material or wall thickness separately.
+      Read the overall outside spans across the views. Keep the complete assembly separate from each part and exposed projection.
+      Record a labeled bore separately from the outside diameter. Keep distinct material or wall thickness separately.
       Follow extension lines to the extreme edges, including projections. Distinguish hole centers and internal features from outer edges.
       Prefer direct callouts or ordinates from an exterior zero. Use a continuous chain along one axis only when needed.
       Count each span once along that path, even if several features share the same extent.
@@ -172,11 +226,20 @@ properties:
         part_id:
           type: string
           description: Match parts[].id exactly for a particular detail or variant. Repeat shared spans for each applicable variant.
+        scope:
+          type: string
+          enum: [assembly, part, projection]
+          description: >-
+            Use assembly for the complete assembled span and part for the full extent of an individual part or its bore.
+            Use projection for an exposed length measured from a mating face. Identify that face in view.
+            Omit part_id for assembly spans. Leave scope absent if the drawing does not establish it.
         dimension:
           type: string
-          enum: [overall_length, overall_width, overall_height, overall_diameter, thickness, wall_thickness]
+          enum: [overall_length, overall_width, overall_height, overall_diameter, internal_diameter, thickness, wall_thickness]
           description: >-
             Follow explicit axis names. Otherwise use length and width for the long and short plan spans and height for the perpendicular extent.
+            Trace the extension lines to the indicated surfaces. Use overall_diameter for the outside and internal_diameter for the bore.
+            Preserve adjacent diameter labels separately when their surfaces are clear. Never infer one from another.
             Use thickness for material gauge and wall_thickness for a wall. Avoid repeating an identical measurement of the same feature.
         value:
           type: string

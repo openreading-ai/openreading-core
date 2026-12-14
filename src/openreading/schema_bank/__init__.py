@@ -13,8 +13,10 @@ The contract
   file you write yourself (`openreading.schema_io`).
 - **Versions.** `bank_statement` means the latest version of that name, and `bank_statement@v1`
   pins one. A released entry never changes in place, because a pinned name must keep meaning the
-  same fields. For example, `drawing_title_block` selects `drawing_title_block@v3`.
-  It covers optional parts, dimensions, surface textures and general and special requirements.
+  same fields. For example, `drawing_title_block` selects `drawing_title_block@v4`.
+  Request one drawing per record. Optional fields distinguish assembly spans, part dimensions,
+  exposed projections and bores. Status fields explain missing specifications without replacing them.
+  In `rfq@v2`, each line identifies a product by part number, drawing reference or both.
   A reader supplies the components and expression for a derived span. The caller verifies the arithmetic.
 - **Inclusion rule.** An entry enters the bank only with its own proof. It needs a synthetic
   example document in `examples/bank/` and an offline test that the schema accepts the expected
@@ -165,7 +167,7 @@ class BankEntry:
 
     @property
     def ref(self) -> str:
-        """The name `schema_check.schema_ref` carries, such as `bank:rfq@v1`."""
+        """The name `schema_check.schema_ref` carries, such as `bank:rfq@v2`."""
         return f"bank:{self.name}@v{self.version}"
 
     def to_dict(self, include_schema: bool = False) -> dict[str, Any]:
