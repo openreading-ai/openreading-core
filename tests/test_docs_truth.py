@@ -153,13 +153,17 @@ def test_enough_blocks_are_validated():
     ("name", "i", "cfg"), _CONFIG_BLOCKS, ids=[f"{n}#{i}" for (n, i, _) in _CONFIG_BLOCKS]
 )
 def test_doc_yaml_passes_strategy_validate(name, i, cfg):
+    from openreading.adapters.registry import build_profiles, profile_scope
+
     cfg = _stub_referenced_strategies(dict(cfg, strategies=dict(cfg["strategies"])))
     # mirror the loader: desugar Plain map bodies to canonical longhand before validating (a
     # strict no-op on advanced blocks, so pre-Plain docs are unaffected — §7).
-    desugared, plain_info = desugar_config(cfg)
-    issues = validate_config(
-        StrategyConfig.model_validate(desugared), raw=desugared, plain_info=plain_info
-    )
+    # Explicit --config installs the file's named providers before resolving strategy leaves.
+    with profile_scope(build_profiles(cfg.get("providers"))):
+        desugared, plain_info = desugar_config(cfg)
+        issues = validate_config(
+            StrategyConfig.model_validate(desugared), raw=desugared, plain_info=plain_info
+        )
     errors = [x for x in issues if x.level == "error"]
     assert not errors, f"{name}#{i} has validate errors: " + "; ".join(
         f"{e.path}: {e.message}" for e in errors

@@ -21,13 +21,11 @@ no key.
 One command tells you which backends are ready on this machine. Each backend lives in its own
 package, and `BUILTIN_ADAPTERS` in `registry.py` is the only registration point for a built-in.
 A [provider profile](#provider-profiles) adds a backend from `openreading.yaml` instead. Run
-`uv run openreading backends` to see readiness. "Configured" means the backend's install extra
-imports and its declared environment variables resolve. An install extra is a named optional
-dependency group in `pyproject.toml`, so a backend's client library installs only when you ask for
-it. "Configured" never means the vendor accepted the key.
-`uv run openreading backends --check <id>` measures that by calling the vendor, and a vendor with
-no free liveness call reports `configured_unverified` instead of spending your money. After
-`uv sync --all-extras --dev`, with no keys set, you should see this output.
+`uv run openreading backends` to check dependencies and credential sources offline.
+For an [installed CLI](#installed-cli), this checks whether the executable is available.
+Use `uv run openreading backends --check <id>` to check the CLI's sign-in or probe an endpoint.
+A configured backend without a free probe reports `configured_unverified`.
+After `uv sync --all-extras --dev`, with no keys set, you should see this output.
 
 ```
 BACKEND                        TYPE               CONFIGURED  MISSING
@@ -37,6 +35,7 @@ azure-document-intelligence    hosted_api         no          AZURE_DOCUMENT_INT
 chunkr                         hosted_api         no          CHUNKR_API_KEY
 docling                        oss_library        no          DOCLING_SERVE_URL
 docling_local                  oss_library        no          DOCLING_LOCAL_ASSETS
+dxf                            oss_library        yes         -
 google-document-ai             hosted_api         no          GCP_PROJECT_ID, GCP_PROCESSOR_ID
 google-gemini                  hosted_api         no          GEMINI_API_KEY
 liteparse                      oss_library        yes         LITEPARSE_TESSDATA, LITEPARSE_WORKER_MEMORY_BYTES
@@ -83,12 +82,31 @@ The CLI manual owns local setup recipes. Run `uv run openreading help local-ocr`
 backend, then open that backend's chapter for its required assets and a small verification run.
 `GET /healthz` only proves that Core answers. It does not prove an OCR engine can read a page.
 
+### DXF Reader
+
+Install `openreading[dxf]` and run `openreading parse drawing.dxf --backend dxf`.
+For a DXF-only YAML policy, set `policy.backends` to `[dxf]`. The reader uses the local
+`ezdxf` Python library.
+Each evidence block identifies its layout and source entities. A dimension carries its plotted
+caption, including text overrides and supported font-coded symbols. Unresolved symbols produce
+a partial conversion warning. Circle coordinates describe geometry in the drawing.
+The optional backend raw payload includes structured entity attributes and the source digest.
+To compare revisions, first compare the file digests, then compare the dimension captions as a
+multiset within the same layout. That comparison finds added or removed captions. Check
+placement and geometry separately. Handles can change when a drawing is saved again.
+
+The local document profile also delegates DXF reads to this provider. Its response identifies
+`dxf` in a `delegated_reader` warning. DWG requires a separate reader or a DXF export.
+For a visual check alongside the entity data, the installed library can render a layout locally
+with `ezdxf draw --backend custom_svg --background WHITE -l Model -o drawing.svg drawing.dxf`.
+Font substitutions and unsupported entities can affect the preview. Read the tolerance frame
+data for its stored symbols.
+
 ## Catalog
 
 A table cell reading none means the descriptor sets no value for that field, which is different
 from a value of zero. A required env var has `required: true` in the backend's descriptor (its
-`AdapterDescriptor`). A backend with no required var uses its SDK's own credential chain when
-nothing is set.
+`AdapterDescriptor`). Some SDKs use ambient credentials. Installed CLI profiles rely on the program's own authentication.
 
 Source: `src/openreading/adapters/registry.py` (the `BUILTIN_ADAPTERS` mapping) and each
 `make_adapter(id).descriptor` (`credentials_spec`, `config_spec`, `type`, `runtime.license`,
@@ -101,11 +119,11 @@ table and that output disagree, the output is right and the table needs fixing.
 
 ### What each backend reads
 
-The first table gives the formats each backend reads. Every backend declares them in
-`capabilities.input_formats` of its descriptor. When a request names the file's MIME type, the
-router drops a backend whose list does not contain that format, with the drop code
-`unsupported_format`. A batch run skips such a file with the same reason. A format marked
-`(rasterized)` means the backend turns each page into an image before it reads it.
+The table summarizes each backend's declared formats. A format marked `(rasterized)` means the reader
+turns each page into an image before reading it. Batch intake offers each selected file to the reader.
+A refusal produces a failed item with the reader's reason, such as `unsupported_format`.
+An installed CLI can start a billable session for each file, including text and JSON alongside the PDFs.
+Use a quoted glob such as `'examples/bank/*.pdf'` to select the intended inputs.
 
 Source: `Capabilities.input_formats` in `src/openreading/types/descriptor.py`, read
 through `make_adapter(id).descriptor.capabilities.input_formats`. Live truth: `uv run python -c
@@ -120,6 +138,7 @@ and that output disagree, the output is right and the table needs fixing.
 | `azure-document-intelligence` | pdf, png, jpg, tiff, bmp, docx, xlsx, pptx, html |
 | `chunkr` | pdf, docx, pptx, xlsx, png, jpg, tiff, webp, html |
 | `docling_local` | Configured provider formats in `openreading.adapters.docling_local.formats.INPUT_FORMATS` |
+| `dxf` | dxf (ASCII and binary) |
 | `docling` | pdf, docx, pptx, xlsx, html, png, jpg |
 | `google-document-ai` | pdf, tiff, gif, png, jpg, bmp, webp |
 | `google-gemini` | pdf |
@@ -132,6 +151,7 @@ and that output disagree, the output is right and the table needs fixing.
 | `nuextract` | pdf, png, jpg, pptx, odt, txt |
 | `open-ocr` | pdf, png, jpg, gif, webp, tiff, bmp |
 | `<profile>` (`openai-compatible`) | pdf (rasterized), png, jpeg, webp, gif |
+| `<profile>` (`local-cli`) | the original file in a format supported by the installed reader |
 | `pulse` | pdf, docx, pptx, xlsx, png, jpg |
 | `pymupdf` | pdf, xps, epub, mobi, cbz, svg |
 | `qwen-vl` | png, jpg, pdf (rasterized) |
@@ -150,6 +170,7 @@ none means the backend declares no variable of that kind.
 | `azure-document-intelligence` | hosted_api | `azure-document-intelligence` | `AZURE_DOCUMENT_INTELLIGENCE_KEY`, `AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT` | none |
 | `chunkr` | hosted_api | `chunkr` | `CHUNKR_API_KEY` | `CHUNKR_BASE_URL` |
 | `docling_local` | oss_library | `docling_local` | `DOCLING_LOCAL_ASSETS` | `DOCLING_LOCAL_TESSERACT`, `DOCLING_LOCAL_TESSDATA` |
+| `dxf` | oss_library | `dxf` | none | none |
 | `docling` | oss_library | `docling` | `DOCLING_SERVE_URL` | none |
 | `google-document-ai` | hosted_api | `google-document-ai` | `GCP_PROJECT_ID` or `GOOGLE_CLOUD_PROJECT`, `GCP_PROCESSOR_ID` | `GOOGLE_APPLICATION_CREDENTIALS`, `GCP_LOCATION` |
 | `google-gemini` | hosted_api | `google-gemini` | `GEMINI_API_KEY` | `GEMINI_MODEL` |
@@ -162,9 +183,10 @@ none means the backend declares no variable of that kind.
 | `nuextract` | hosted_api | `nuextract` | `NUEXTRACT_API_KEY` or `NUMIND_API_KEY` | `NUEXTRACT_BASE_URL` |
 | `open-ocr` | hosted_api | `open-ocr` | `OPENOCR_API_KEY` | `OPENOCR_ENGINE` |
 | `<profile>` (`openai-compatible`) | hosted_api with `key_env`, else self_hosted_model | `http`, plus `pymupdf` for PDF input | the profile's `key_env`, if set | none |
+| `<profile>` (`local-cli`) | framework_loader | installed executable | sign-in managed by CLI | none |
 | `pulse` | hosted_api | `pulse` | `PULSE_API_KEY` | none |
 | `pymupdf` | oss_library | `pymupdf` | none | none |
-| `qwen-vl` | self_hosted_model | `qwen-vl` | `QWEN_VL_ENDPOINT` | `QWEN_VL_API_KEY`, `QWEN_VL_MODEL` |
+| `qwen-vl` | self_hosted_model | `qwen-vl` | `QWEN_VL_ENDPOINT` | `QWEN_VL_API_KEY`, `QWEN_VL_MODEL`, `QWEN_VL_MAX_IMAGES_PER_REQUEST` |
 | `reducto` | hosted_api | `reducto` | `REDUCTO_API_KEY` | `REDUCTO_WEBHOOK_SECRET` |
 | `tesseract` | oss_library | `tesseract` | none (needs the system `tesseract` binary) | none |
 
@@ -188,6 +210,7 @@ machine and has nothing to sign up for.
 | `azure-document-intelligence` | hosted_api | proprietary | https://azure.microsoft.com/products/ai-services/ai-document-intelligence |
 | `chunkr` | hosted_api | proprietary (AGPL-3.0 self-host available) | https://chunkr.ai |
 | `docling_local` | oss_library | MIT | none |
+| `dxf` | oss_library | MIT | none |
 | `docling` | oss_library | MIT | none |
 | `google-document-ai` | hosted_api | proprietary | https://cloud.google.com/document-ai |
 | `google-gemini` | hosted_api | proprietary | https://aistudio.google.com/apikey |
@@ -200,6 +223,7 @@ machine and has nothing to sign up for.
 | `nuextract` | hosted_api | proprietary (open-weight NuExtract 2.0 [MIT 2B/8B] self-hostable via vLLM, different wire protocol, separate adapter) | https://nuextract.ai |
 | `open-ocr` | hosted_api | proprietary | https://open-ocr.com |
 | `<profile>` (`openai-compatible`) | hosted_api with `key_env`, else self_hosted_model | none | the origin of `base_url`, with `key_env` only |
+| `<profile>` (`local-cli`) | framework_loader | none | existing CLI setup |
 | `pulse` | hosted_api | proprietary | https://www.runpulse.com |
 | `pymupdf` | oss_library | AGPL-3.0 | none |
 | `qwen-vl` | self_hosted_model | Apache-2.0 (Qwen3-VL; Qwen2.5-VL per-size) | none |
@@ -268,6 +292,7 @@ Native batch max items is how many documents the vendor's own bulk endpoint acce
 | `azure-document-intelligence` | 2000 | none | none |
 | `chunkr` | 2000 (soft) | none | none |
 | `docling_local` | explicit profile cap | explicit profile cap | none |
+| `dxf` | none | none | none |
 | `docling` | none | none | none |
 | `google-document-ai` | 15 sync / 500 batch | none | none |
 | `google-gemini` | 1000 | none | none |
@@ -280,9 +305,10 @@ Native batch max items is how many documents the vendor's own bulk endpoint acce
 | `nuextract` | none | none | none |
 | `open-ocr` | engine-dependent: 200 (tesseract) / 5-20 (vision LLMs) | none | none |
 | `<profile>` (`openai-compatible`) | none | none | none |
+| `<profile>` (`local-cli`) | none | none | none |
 | `pulse` | none | none | none |
 | `pymupdf` | unbounded | none | none |
-| `qwen-vl` | none | none | none |
+| `qwen-vl` | schema extraction only, 8 images by default (configurable) | none | none |
 | `reducto` | unbounded (async) | none | none |
 | `tesseract` | none | 4 | none |
 
@@ -321,6 +347,7 @@ that grading enforces, C1 to C11.
 | `azure-document-intelligence` | `N` | `N` | `N` | `N` | `D` | `N` | `N` |
 | `chunkr` | `D` | `N` | `N` | `N` | `N` | `D` | `N` |
 | `docling_local` | `D` | `X` | `N` | `N` | `X` | `N` | `X` |
+| `dxf` | `D` | `X` | `N` | `X` | `X` | `X` | `X` |
 | `docling` | `N` | `N` | `N` | `N` | `X` | `N` | `D` |
 | `google-document-ai` | `N` | `D` | `N` | `N` | `N` | `N` | `N` |
 | `google-gemini` | `D` | `N` | `D` | `X` | `X` | `D` | `N` |
@@ -333,6 +360,7 @@ that grading enforces, C1 to C11.
 | `nuextract` | `D` | `N` | `D` | `X` | `X` | `D` | `N` |
 | `open-ocr` | `N` | `D` | `X` | `X` | `X` | `X` | `X` |
 | `<profile>` (`openai-compatible`) | `D` | `D` | `X` | `X` | `X` | `X` | `D` |
+| `<profile>` (`local-cli`) | `D` | `D` | `X` | `X` | `X` | `X` | `D` |
 | `pulse` | `D` | `N` | `N` | `N` | `X` | `D` | `D` |
 | `pymupdf` | `N` | `D` | `N` | `N` | `X` | `N` | `X` |
 | `qwen-vl` | `D` | `D` | `D` | `D` | `X` | `D` | `D` |
@@ -350,10 +378,150 @@ the table and that output disagree, the output is right and the table needs fixi
 
 ## Provider profiles
 
-A provider profile gives you a backend for any endpoint that speaks the OpenAI chat API, with no
-adapter code. You name it in the `providers:` block of `openreading.yaml`, and the name becomes a
-backend id for `--backend`, `policy.backends` and strategies.
-Run `openreading setup --provider` for guided setup, or add the entry directly.
+Run `openreading setup --provider` to choose an installed reader or an OpenAI-compatible endpoint.
+A provider profile names the backend and model you want to use for a task.
+You can choose a different profile for each read with `--backend`.
+
+### Installed CLI
+
+Choose this route when you already use Codex CLI or Claude Code in your terminal.
+OpenReading launches the installed program once per document and passes your instructions and requested fields.
+The program decides how to inspect a private working copy with its configured tools, sandbox and permissions.
+It can contact a model service and spend credits. Review the [security boundary](../../../SECURITY.md#installed-command-line-readers)
+before processing sensitive or untrusted files.
+
+For a single run, use `parse` with `--backend claude --model opus` or `--backend codex --model gpt-5.4`.
+These shortcuts build a temporary profile. They require a model and create no entries in `openreading backends`.
+If the name belongs to a saved profile, `--model` and `--effort` require the matching tool.
+For example, a profile named `claude` must specify `tool: claude-code` for either override.
+
+#### Set up a reader
+
+1. Install the program on the machine running OpenReading and sign in there.
+   The executable must be on `PATH`. On Windows, select a native executable because batch shims can invoke a shell.
+2. Run `uv run openreading setup --provider`. Choose the CLI, enter a model ID and confirm a profile name.
+   The wizard writes the profile to `openreading.yaml` and offers a sign-in check.
+3. Select the saved name with `--backend`. For Claude Code, the wizard suggests `claude-code-read`.
+   Enter `claude-read` to match the examples below, or substitute your chosen name in every command.
+   The separate `anthropic-claude` backend uses a hosted API and its own credentials.
+
+| Program in setup | YAML `tool` | Executable | Example profile | Sign-in check |
+|---|---|---|---|---|
+| Codex CLI | `codex` | `codex` | `codex-read` | `codex login status` |
+| Claude Code CLI | `claude-code` | `claude` | `claude-read` | `claude auth status --json` |
+
+You can also add entries under an existing `providers` mapping. Choose model IDs that your account supports.
+
+```yaml
+version: 1
+providers:
+  codex-read:
+    kind: local-cli
+    tool: codex
+    model: gpt-5.4
+  claude-read:
+    kind: local-cli
+    tool: claude-code
+    model: claude-opus-5-5
+```
+
+The [complete example](../../../examples/configs/17-installed-cli.yaml) adds a second Claude Code profile named `claude-fable`.
+Switch saved profiles with `--backend claude-fable` or use `--backend claude-read --model claude-fable-5-2` for one run.
+Use `--backend claude-read --effort high` to change reasoning effort alone or combine it with `--model`.
+Only the supplied settings change for this run. The file stays unchanged.
+Use a full ID when the version matters. An alias can resolve differently after a program update.
+
+| Optional setting | Effect |
+|---|---|
+| `reasoning_effort: high` | `parse --effort LEVEL` overrides this setting. Omit both to use the program's default. |
+| `timeout_s: 600` | Outside strategies, allows 600 seconds per document. The default is 300 seconds and the range is 1–86400. |
+| `allow_http: true` | Makes the profile available to [the HTTP server](../server/README.md#serve-an-installed-cli-profile) when explicitly configured. The default is off. |
+
+A [strategy](../strategies/README.md#recipes) supplies its own deadline. It has 120 seconds per document by default.
+For a ten-minute sequential strategy, set `limits: {max_duration_per_doc: 10m}` alongside `providers` and `strategies`.
+
+#### Check and run a profile
+
+With the YAML above in the repository root's `openreading.yaml`, list profiles and check one sign-in.
+
+```bash
+uv run openreading backends
+uv run openreading backends --check claude-read
+```
+
+The offline list checks for an executable. A sign-in check starts the program without sending a document.
+Neither check tests model access or document quality. This command starts an actual extraction.
+
+```bash
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf --backend claude-read --schema rfq
+```
+
+Use an explicit `--config PATH` or export `OPENREADING_CONFIG` when a default chain or strategy selects an installed program.
+Discovery alone lets you list the profiles and directly name a reader for a document.
+See [routing and keys](../router/README.md#recipes) for the difference between selecting and authorizing a backend.
+
+#### Request the fields you need
+
+OpenReading passes one file per session under a neutral filename. For a PDF page selection,
+it copies the selected pages together and includes their original page numbers in the prompt.
+A plain parse asks for Markdown in reading order and derives text from that answer.
+With Codex or Claude Code, `--extract` asks for the generic fields.
+Supply a bank name or schema file with `--schema` to request specific fields directly.
+Add instructions with `--extract "Keep each part number with its quantity breaks"` alongside `--schema rfq`.
+
+OpenReading includes field descriptions in the prompt and keeps its criticality labels for validation.
+When the schema can be represented by the CLI's output constraint, OpenReading also supplies a nullable field structure.
+Codex receives a schema file through `--output-schema`. Claude Code receives JSON through `--json-schema`.
+A complex schema or an oversized schema argument can leave the prompt as the only output instruction.
+The final check still uses the original schema. Missing values stay absent from `typed_fields`.
+
+The answer contains final values without verified source pages or a history of changes across pages.
+Request an array such as `revisions` in a custom schema to preserve several sheet revisions.
+A scalar `revision` holds one value. Inspect [the response fields](../schemas/README.md#what-names-the-producer)
+to distinguish the requested model from any identity the CLI reported.
+
+#### Use the same profile in Python
+
+From the repository root, pass the configuration path explicitly. This example starts a real Codex read.
+
+```python
+import openreading
+
+result = openreading.run(
+    "examples/bank/rfq_ardent_letter_quote.pdf",
+    backend="codex-read",
+    config="examples/configs/17-installed-cli.yaml",
+    extraction_schema={"json_schema": openreading.load_schema("rfq")},
+)
+print(result["backend"]["id"], result["schema_check"]["schema_ref"])
+# codex-read bank:rfq@v2
+```
+
+Use `extraction_schema={}` to request generic fields. Omit the argument altogether for transcription.
+For a folder, see the [batch example](../../../examples/README.md#read-a-mixed-folder-with-an-installed-cli).
+
+#### Troubleshoot an unattended read
+
+| Symptom or error code | What to check |
+|---|---|
+| Unknown profile | Check the profile name and configuration path. A strategy needs an explicitly selected file. |
+| `missing_dependency` or `cli_start_failed` | Check the executable and `PATH` under the account running OpenReading. |
+| `auth_rejected` | Check the installed program's sign-in under that account before trying the document again. |
+| `permission_denied` | Inspect the CLI's tool permissions and sandbox. The read cannot pause for approval. |
+| `model_error` or `rate_limited` | Check model access or wait for the provider's usage limit to reset. |
+| `timeout` | For direct reads, adjust `timeout_s` or `--deadline`. For strategies, check `limits.max_duration_per_doc` (default 120 seconds) and budgets on the strategy or nested `steps` blocks. |
+| `cli_failed` or `backend_validation` | Check the program version and output format. Check `status.state` for partial extraction results. |
+
+A budget on a step naming a `backend` passes validation but has no effect.
+To cap one reader within a sequence, put the budget on a [nested `steps` block](../strategies/README.md#recipes) containing that reader.
+
+The [bundled recipes](local_cli/recipes.yaml) supply command arguments. To register another program,
+export `OPENREADING_CLI_RECIPES` with the absolute path to a trusted YAML file. See `python -m pydoc openreading.adapters.local_cli.recipes`
+for a complete entry and its input and output contract.
+
+### Model endpoint
+
+The same setup command lets you name an endpoint that speaks the OpenAI chat API.
 
 ```yaml
 version: 1
@@ -365,15 +533,14 @@ providers:
     key_env: OPENROUTER_API_KEY
 ```
 
-The `<profile>` rows above are the template every profile fills. `key_env` names the variable
+For an endpoint with an API key, `key_env` names the variable
 that holds the key, and the file never holds the key itself. The key reaches only that profile's
 endpoint. Save it with `openreading keys set openrouter-gpt`, which binds it to
 `https://openrouter.ai`. An exported key is read only when `OPENREADING_PROVIDER_ORIGINS` lists
 that origin, or when the host is loopback. That setting counts only when your shell or service
 environment exports it, and a value in `.env` is ignored. `uv run python -m pydoc openreading.credentials`
-explains the binding. A profile claims only what the
-protocol carries: markdown and text from parse, typed fields from extract, and never blocks,
-boxes or confidence. A model that refuses images fails that one call, and the chain moves on.
+explains the binding. Parsing returns markdown and text. Extraction returns typed fields. A
+model that refuses images fails that one call, and the chain moves on.
 `uv run python -m pydoc openreading.config` prints the grammar and the shadow rule.
 `uv run python -m pydoc openreading.adapters.openai_compatible.adapter` prints the wire flow.
 
@@ -381,6 +548,44 @@ boxes or confidence. A model that refuses images fails that one call, and the ch
 `openreading backends --check openrouter-gpt` requests the provider's model list.
 A readable list reports `live` even if it omits your model. Only a parse or extraction
 exercises the model on a document and can incur vendor charges.
+
+A local vision model can use the same provider profile. For example:
+
+```yaml
+version: 1
+providers:
+  local-vision:
+    kind: openai-compatible
+    base_url: http://127.0.0.1:11434/v1
+    model: qwen3.5:27b
+    pdf_dpi: 200
+    reasoning_effort: none
+    timeout_s: 1800
+```
+
+- `pdf_dpi` accepts integers from 72 through 600 and defaults to 150. Higher DPI produces
+  larger images and may help small lettering if the model retains the extra resolution.
+- Both operations use the PDF's display rotation. Above 150 DPI, the target resolution is
+  reduced only on pages whose raster would exceed 32 million pixels.
+  `pdf_render_dpi_reduced` identifies the affected pages and their effective resolution.
+  Include backend raw output to see per-page DPI in `backend_raw.payload.pdf_render`.
+  A page that exceeds this limit even at 72 DPI returns `render_limit`.
+- `reasoning_effort` optionally sends `none`, `minimal`, `low`, `medium`, `high` or `xhigh`
+  to the endpoint. Choose a value supported by the specific model and server version.
+  Omit the setting to use the server's default.
+- `timeout_s` sets how many seconds one chat call may take, from 1 through 86400, default 300.
+  A local model extracting a long document can need far more, because the reply arrives only
+  when it is complete. An explicit `parse --deadline` replaces this limit for that request.
+
+During extraction, `Source page N` labels refer to one-based page numbers in the original
+document. The configured chat adapter omits the label for a single image of page one.
+The model can refer to the original page numbers in its reply. With `extraction_schema.citations: true`, a returned non-null field without a
+verified source location receives `field_citation_unavailable`.
+
+The built-in `qwen-vl` reader sends the selected images together for document-level
+extraction. Its default limit is eight images per call. Set `QWEN_VL_MAX_IMAGES_PER_REQUEST`
+to match your endpoint. A selection above the limit fails before rasterization. Use
+`pages.ranges` to select an explicit range when a document exceeds the endpoint's capacity.
 
 ## Override form
 
@@ -395,11 +600,6 @@ example, `OPENREADING_REDUCTO_API_KEY` beats `REDUCTO_API_KEY`. Source: `credent
   at the vendor rather than before the call. Reproduce it with
   `grep -rn max_pages_per_request src/openreading/router src/openreading/batch`, which prints
   nothing.
-- `framework_loader` is one of the four backend types the schemas allow, and no adapter declares
-  it. A wrapper around a framework's document loaders would be the first. Reproduce it with
-  `uv run openreading backends`, which prints only `hosted_api`, `oss_library` and
-  `self_hosted_model`.
-
 ## Maintenance
 
 This section is the bookkeeping a backend owes this page, and it is not the work of building one.

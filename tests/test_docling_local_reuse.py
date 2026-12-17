@@ -86,6 +86,26 @@ def test_changed_assets_force_new_converter_and_invalid_assets_refuse_reuse(
     assert len(conversions) == 2
 
 
+@pytest.mark.parametrize(
+    "filename,data,error_code",
+    [("invalid.dxf", b"invalid", "invalid_dxf"), ("native.dwg", b"AC1027", "unsupported_format")],
+)
+def test_refused_drawing_keeps_the_native_converter(
+    conversions, tmp_path, filename, data, error_code
+):
+    from openreading.types.errors import TerminalError
+
+    source = tmp_path / filename
+    source.write_bytes(data)
+    run(b"first", backend="docling_local", mime_type="application/pdf")
+    with pytest.raises(TerminalError) as error:
+        run(str(source), backend="docling_local")
+    assert error.value.backend_code == error_code
+    result = run(b"next", backend="docling_local", mime_type="application/pdf")
+    assert result["document"]["text"] == "next"
+    assert len(conversions) == 1
+
+
 def test_failed_conversion_is_discarded_before_next_request(conversions):
     from openreading.types.errors import TerminalError
 

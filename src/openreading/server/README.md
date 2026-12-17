@@ -27,7 +27,7 @@ environment. Start it with `openreading serve --keychain` to also use locally sa
 You need `sample.pdf` and the install from the root README, which
 includes the server's dependencies.
 
-For local OCR, first follow the [engine setup walkthrough](../adapters/README.md#local-setup-walkthrough)
+For local OCR, first follow the [engine setup walkthrough](../adapters/README.md#local-setup)
 or run `uv run openreading help local-ocr`. It covers language data, Docling model assets, explicit
 `OPENREADING_CONFIG`, and a routing check before parsing. Starting this server does not provision those assets.
 
@@ -46,8 +46,10 @@ INFO:     Application startup complete.
 
 An adapter is the code package that drives one backend, and the server builds a fresh adapter per
 request. `POST /v1/parse` blocks until the envelope is ready, which is the simplest way to call it.
-`POST /v1/jobs` returns a job handle at once, and you poll `GET /v1/jobs/{id}` until `state` is
-`succeeded` or `failed`. A hosted backend can instead call back to `POST /v1/webhooks/{backend_id}`
+A `POST /v1/jobs` request waits for the backend's submission step to finish.
+For an installed CLI, this includes the entire read. A successful submission returns an already completed job.
+For a running job, poll `GET /v1/jobs/{id}` until `state` is `succeeded` or `failed`.
+A hosted backend can instead call back to `POST /v1/webhooks/{backend_id}`
 when the submit request names that URL. `DELETE /v1/jobs/{id}` discards a record at once and
 answers 204.
 
@@ -206,8 +208,10 @@ for i in 1 2; do curl -s -X POST localhost:8787/v1/parse -H 'content-type: appli
 {"backend":"pymupdf","warnings":["confidence_unavailable","idempotent_replay"]}
 ```
 
-**You should see** `idempotent_replay` on the second call. Routed runs are cached for 15 minutes,
-keyed on content plus options, and the cache dies with the process. `POST /v1/route` with the same
+**You should see** `idempotent_replay` on the second call. The server caches eligible routed results
+for 15 minutes by content and options. The cache dies with the process.
+[Installed CLI profiles](#serve-an-installed-cli-profile) skip this cache. A repeated request can incur another charge.
+`POST /v1/route` with the same
 body returns the routing plan without running a backend. `"id": "strategy:offline_first"` runs a
 preset with no config file. A strategy is a named plan over one or more backends, and a preset is
 one built into the package. Your own strategies load only from the file `OPENREADING_CONFIG` names.
@@ -380,6 +384,68 @@ it then answers 403 naming a backend you believe you allowed. Check each id agai
 values `GET /v1/backends` returns.
 
 ## Recipes
+
+### Serve an installed CLI profile
+
+Start the server under the account that signed in to the installed program.
+Each accepted file can use that account's tools and credits. Review the
+[security boundary](../../../SECURITY.md#installed-command-line-readers) before granting access.
+The server reads `OPENREADING_CONFIG` at startup and skips installed CLI profiles without `allow_http: true`.
+To offer a choice of models over HTTP, configure a separate profile for each model and restart the server.
+Use the profile name in `backend.id`. Set `model` and optional `reasoning_effort` on the profile.
+The `--model` and `--effort` options apply only to the `parse` command.
+
+Direct reads use the profile's `timeout_s` per document, including the CLI version check.
+The default is 300 seconds. The example below allows ten minutes.
+Both `POST /v1/parse` and `POST /v1/jobs` wait for the CLI session to finish.
+Allow enough time in your HTTP client and any proxy. [Strategies have a separate budget](#load-and-time-budgets).
+
+Save this as `reader-server.yaml` with a model available to your Claude Code installation.
+For Codex, use `tool: codex`, a Codex model and a matching profile name in all three places.
+
+```yaml
+version: 1
+providers:
+  claude-read:
+    kind: local-cli
+    tool: claude-code
+    model: claude-opus-5-5
+    timeout_s: 600
+    allow_http: true
+```
+
+Export the same private caller token as `OPENREADING_API_KEY` in two terminals.
+In the first terminal, restrict that token to the named profile and keep the default loopback address.
+
+```bash
+OPENREADING_CONFIG="$PWD/reader-server.yaml" \
+  OPENREADING_API_KEYS="${OPENREADING_API_KEY:?Set a private caller token}" \
+  OPENREADING_API_KEY_SCOPES="$OPENREADING_API_KEY=claude-read" \
+  uv run openreading serve
+```
+
+In the second terminal, upload a sample for generic extraction. This starts a real read.
+The upload needs no server filesystem access. The server uses the CLI's existing sign-in.
+
+```bash
+printf 'Authorization: Bearer %s\n' "$OPENREADING_API_KEY" | \
+  curl -sS http://127.0.0.1:8787/v1/parse -H @- \
+  -F 'file=@examples/bank/rfq_ardent_letter_quote.pdf' \
+  --form-string 'request={"backend":{"id":"claude-read"},"extraction_schema":{}}'
+```
+
+For named fields, send the full schema object in `extraction_schema.json_schema`.
+A bank name such as `"rfq"` in that field returns HTTP 400. This command builds the request metadata
+from the schema bank without sending a document.
+
+```bash
+uv run openreading schema show rfq | \
+  jq -c '{backend:{id:"claude-read"},extraction_schema:{json_schema:.}}' > rfq-request.json
+```
+
+To run that extraction, replace the last line of the upload command with `-F 'request=<rfq-request.json'`.
+
+### Webhooks and network access
 
 **Receive a vendor webhook instead of polling.** (needs a hosted key, so the shape is shown and
 not run)
@@ -557,16 +623,25 @@ size in memory. Your HTTP server or proxy controls receive-time limits before ex
 
 One `openreading serve` is one uvicorn process, and it exposes no worker count and no queue depth.
 Concurrency inside a request is bounded per backend, which [Batch runs](../batch/README.md#sizing-a-large-run)
-measures along with the memory a corpus costs. A request over HTTP is capped at the generic 120
-second budget, with no field to raise it. A long hosted document therefore answers 504 here and
-needs the CLI or the Python API instead. Nothing rate-limits callers and nothing caps spend, so put
-your own proxy in front before more than one client can reach the port.
+measures along with the memory a corpus costs. HTTP callers cannot set `deadline_ms` on individual requests.
+The server operator sets time budgets in the deployment file.
+
+| Read | Default | How to change it |
+|---|---|---|
+| Direct call to a built-in backend | 120 seconds for the standard driver | Check the backend's own execution limits. |
+| Direct installed CLI profile | 300 seconds per document | Set `timeout_s` on the profile and restart the server. |
+| Direct OpenAI-compatible endpoint | 300 seconds per chat call | Set `timeout_s` on the endpoint profile. |
+| Strategy | 120 seconds per document | Set top-level `limits: {max_duration_per_doc: 10m}` to allow ten minutes. |
+
+A [sequential strategy](../strategies/README.md#recipes) gives each reader its remaining time,
+which overrides the profile timeout. Set a shorter budget on the strategy or a nested `steps` block.
+A budget directly on a `backend` step passes validation but has no effect.
+Apply caller rate limits and spending controls separately.
 
 ## Reference
 
-- `uv run python -m pydoc openreading.server` has the sections "Run", "Endpoints", "HTTP status
-  codes", and "Security". The Timeouts paragraph sits inside "HTTP status codes". `uv run python -m
-  pydoc openreading.server.app` lists every environment variable.
+- `uv run python -m pydoc openreading.server` covers job submission, time budgets and HTTP status codes.
+  `uv run python -m pydoc openreading.server.app` lists server environment variables.
 - `uv run openreading serve --help` documents `--host`, `--port`, `--cors-origin`, and `--env-file`.
   Its epilog explains `OPENREADING_API_KEYS` and `OPENREADING_API_KEY_SCOPES`, the two variables
   that turn caller auth on. Step 5 above shows them in a worked session.
@@ -588,9 +663,7 @@ your own proxy in front before more than one client can reach the port.
   docstring says under "The substrate contract": "The `/v1/jobs` store stays in-memory,
   per-process". [Restart, and what it costs a client](#restart-and-what-it-costs-a-client) shows
   what a client sees when that store goes away.
-- A `deadline_ms` field over HTTP, so a long hosted job hits 504 at 120 s. The `openreading.server`
-  docstring covers it under "HTTP status codes", in the Timeouts paragraph: "no `deadline_ms` field
-  or query param".
+- A per-request deadline override. See [load and time budgets](#load-and-time-budgets) for deployment settings.
 - Webhook *signature* verification for `chunkr` and `open-ocr`, because neither vendor offers a
   signing mechanism. Their callbacks are authenticated by the per-job token described under the
   error ladder above.

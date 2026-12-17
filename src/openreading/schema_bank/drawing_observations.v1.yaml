@@ -1,0 +1,75 @@
+# drawing_observations.v1: Printed dimensions, feature callouts and requirements by view on one drawing sheet.
+$schema: https://json-schema.org/draft/2020-12/schema
+title: drawing_observations
+description: >-
+  Inspect one sheet visually. Inspect each detail, section, elevation, plan, inset and reverse face at
+  readable magnification. Use the text layer to cross-check digits and symbols against the image.
+  Trace leaders and extension lines to their targets. Sweep the perimeter and interior of each view
+  for missed ordinates, limits and reference dimensions, then check the notes and title block.
+  Record evidence only. Never measure the picture, infer a missing value or calculate a tolerance.
+type: object
+additionalProperties: false
+required: [is_drawing, observations]
+properties:
+  is_drawing:
+    type: boolean
+    description: True for a technical drawing with graphical views. Exclude text pages, indexes, covers and standalone schedules.
+    x-read-criticality: critical  # critical: a schedule alone does not establish depicted geometry
+  drawing_number:
+    type: string
+    description: Current drawing identifier, retaining leading zeros. Exclude references to other drawings.
+    x-read-criticality: expected  # expected: identifies the drawing across source revisions
+  title:
+    type: string
+    description: Exact sheet title.
+    x-read-criticality: expected  # expected: the title helps distinguish sheets on the same project
+  revision:
+    type: string
+    description: Current revision as printed, including a literal "0".
+    x-read-criticality: optional  # optional: an initial issue may lack a revision
+  sheet:
+    type: string
+    description: Sheet identifier or sheet number and count as printed.
+    x-read-criticality: optional  # optional: some standalone prints lack sheet numbers
+  units:
+    type: string
+    description: Copy stated units. Retain local exceptions in their individual callouts.
+    x-read-criticality: expected  # expected: a bare dimension relies on the sheet units
+  observations:
+    type: array
+    x-read-criticality: critical  # critical: missing observations lose the requirements of a view
+    description: >-
+      One row per distinct annotation, including repeated values at different locations. No summary or sample.
+      Include all lengths, diameters, radii, angles, depths, ordinate and baseline values, hole patterns, threads,
+      datums, geometric controls, welds, levels, offsets, stock, item quantities, materials, finishes, inspection,
+      process notes and general tolerances. Exclude borders, signatures and administrative boilerplate.
+      For a non-drawing return an empty array.
+    items:
+      type: object
+      additionalProperties: false
+      required: [view, feature, callout, basis]
+      properties:
+        view:
+          type: string
+          description: Exact view or detail label. Otherwise locate by face and sheet region. Use Sheet for common notes.
+        part_id:
+          type: string
+          description: Explicit item or piece identifier only. Omit for unassigned or shared notes.
+        feature:
+          type: string
+          description: Name the target and location. For positions include axis, origin, feature group and index where visible.
+        callout:
+          type: string
+          description: >-
+            Exact inscription with count, symbols, trailing zeros, units, signs, tolerances and restrictions.
+            Join continuations of the same note. Keep neighboring columns separate.
+        basis:
+          type: string
+          enum: [printed, reference, unclear]
+          description: Use reference for reference dimensions and unclear for ambiguous target or transcription.
+  uncertainties:
+    type: array
+    items:
+      type: string
+    description: Locate each unreadable callout, conflicting note or view you could not inspect. Never guess.
+    x-read-criticality: optional  # optional: a legible drawing may have no ambiguous annotations

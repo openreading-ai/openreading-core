@@ -5,6 +5,13 @@ were built end-to-end with it; every rule below is enforced by the conformance k
 (`openreading.testing.conformance`) or a spec test, so a skipped step is a red `make verify`,
 never a silent gap. `make verify` green is the finish line.
 
+Installed readers share one adapter
+-----------------------------------
+Codex and Claude Code profiles use `openreading.adapters.local_cli`. A profile name identifies
+a backend, while `tool` selects a recipe and `model` supplies one argument to the installed program.
+For a model change, edit the profile. For a command change, start with `local_cli/recipes.yaml`
+and the offline programs in `tests/test_local_cli.py`. A new CLI profile needs no built-in registry entry.
+
 The contract in one sentence
 ----------------------------
 An adapter is a static, honest self-description (`AdapterDescriptor`, `protocol_version=2`
@@ -190,7 +197,7 @@ Client: a `Protocol` + a real httpx class.
   `secret=False`, so a non-secret in the wrong bucket is a red build. Entirely ambient auth (ADC,
   a boto3 profile) may declare an empty `credentials_spec`. The env broker handles the
   `OPENREADING_<SLUG>_<KEY>` override form automatically -- do not hand-roll env reading.
-  DECISIONS D-v2-6.1a: the kit demands a spec whenever the backend is PROVISIONED (`auth != none`
+  DECISIONS D-v2-6.1a: the kit demands a spec whenever the backend is PROVISIONED (broker-managed authentication
   or an endpoint/container `byo_mode`) -- docling and qwen-vl run on your own hardware and still
   need an endpoint URL, so "runs locally" and "needs env config" are orthogonal. D-v2-6.1b: IAM keypairs and ADC are `byo_mode="cloud_credential"`, not
   `api_key`; `byo_mode` is a coarse hint, `credentials_spec` is the per-key truth.
@@ -383,8 +390,8 @@ reports `configured_unverified` ("configured, but not verified -- inferred from 
 environment, not measured"), which is honest and useful. A one-page parse to prove liveness
 spends the caller's money on a diagnostic they never asked to pay for, and is worse than not
 answering. Deliberately NOT a `billable: bool` descriptor field -- a field would legitimise the
-thing the rule forbids. Five built-ins probe today (docling, qwen-vl, pymupdf, tesseract,
-anthropic-claude); the other ten declare none, because no free call is verifiable from a
+thing the rule forbids. Six built-ins probe today (docling, qwen-vl, dxf, pymupdf, tesseract,
+anthropic-claude); the other backends declare none, because no free call is verifiable from a
 primary source and a guessed URL would be a fabricated descriptor value.
 
 Two pieces:
@@ -523,8 +530,8 @@ a 200 whose body cannot be parsed.
 
 In-tree examples, one per kind: `docling` (`endpoint`, `GET {DOCLING_SERVE_URL}/health`),
 `qwen_vl` (`endpoint`, `GET {QWEN_VL_ENDPOINT}/models`, reporting the served model as
-`version`), `pymupdf`/`tesseract` (`local`), `anthropic_claude` (`vendor`, `models.list()` -- a
-documented non-billing endpoint). The other ten built-ins deliberately declare NO probe, for
+`version`), `dxf`/`pymupdf`/`tesseract` (`local`), `anthropic_claude` (`vendor`, `models.list()` -- a
+documented non-billing endpoint). The other built-ins deliberately declare NO probe, for
 the reasoning above; apply the same reasoning.
 
 Native batch (optional): `BatchIntake` + `submit_many`/`normalize_many`

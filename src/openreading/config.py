@@ -1,10 +1,9 @@
 """Read and validate the one `openreading.yaml` configuration file.
 
-A policy is the default backend list, in the order you want them tried. A
-backend is one parser, either a local library or a hosted API. `openreading.yaml` is the only file
-you write, and its `policy:` block is the only place a policy is spelled. One key makes up the
-whole grammar: `backends`. A malformed block is refused before a backend is contacted, and the CLI
-reports it as exit 3.
+A backend reads a document through a library, an installed command or a service.
+A policy lists the default backends in the order you want them tried.
+Set `policy.backends` in `openreading.yaml`. An invalid policy stops the CLI with exit 3
+before it contacts a reader.
 
 Nine keys came before it, five of them compliance constraints core enforced against a per-vendor
 table it could not verify. They are gone, and `backends` is what replaced them: an operator who
@@ -13,26 +12,62 @@ fact it cannot verify.
 
 Provider profiles
 -----------------
-A provider profile is a named backend you define in this file instead of in code. The optional
-`providers:` block maps each name to one profile, and every profile speaks the OpenAI
-chat-completions protocol:
+A provider profile is a named backend you define in this file. The optional
+`providers:` block maps each name to an endpoint or an installed CLI.
+Use `openreading setup --provider` to choose a local program and enter its model.
+Two profiles can select different models for the same program.
 
     version: 1
     providers:
       openrouter-gpt:
-        kind: openai-compatible           # the only kind
+        kind: openai-compatible
         base_url: https://openrouter.ai/api/v1
         model: openai/gpt-5.1
         key_env: OPENROUTER_API_KEY       # the variable NAME, never the key
-      local-llama:
+      local-vision:
         kind: openai-compatible
         base_url: http://localhost:11434/v1
-        model: llama3.2-vision            # no key_env: the endpoint needs no key
+        model: qwen3.5:27b
+        reasoning_effort: none            # optional when the endpoint supports it
+        pdf_dpi: 200                      # optional, default 150
+        timeout_s: 1800                   # optional, default 300
+      codex-read:
+        kind: local-cli
+        tool: codex
+        model: gpt-5.4
+      claude-read:
+        kind: local-cli
+        tool: claude-code
+        model: claude-opus-5-5
+        reasoning_effort: high
     policy:
       backends: [openrouter-gpt, pymupdf]
 
-Four keys make up a profile, and any other key is refused. `kind`, `base_url` and `model` are
-required. `base_url` must be an `http` or `https` URL with a host and no user or password in it,
+A `local-cli` profile requires `tool` and `model`. The bundled tools `codex` and `claude-code`
+launch `codex` and `claude`, respectively. Choose a model ID or alias that the installed CLI accepts.
+Model names must be printable, with no leading hyphen or surrounding whitespace.
+The program manages its own sign-in, tools, permissions and model service. A read can incur charges.
+On a direct read, `parse --effort high` overrides `reasoning_effort` for every file in the run.
+Omit both settings to leave the program's effort setting alone.
+Outside strategies, `timeout_s` defaults to 300 seconds per document and accepts 1 through 86400.
+A strategy supplies its own deadline. Its outer limit defaults to 120 seconds per document.
+Set top-level `limits: {max_duration_per_doc: 10m}` to give a sequential strategy more time.
+
+Direct selection names the profile with `--backend` or Python's `backend=`.
+For example, `parse --backend claude-read --model opus` overrides the installed reader's model for one run.
+The file keeps its original values. Without a saved profile, `parse` accepts `--backend claude` or
+`--backend codex` with an explicit `--model ID` and builds a temporary profile in memory.
+For chains and strategies, provide `--config`, Python's `config=` or an exported `OPENREADING_CONFIG`.
+The HTTP server requires an explicit deployment file and `allow_http: true` for each CLI profile.
+A CLI profile cannot set command arguments or an executable path. A trusted operator can register a
+command through `openreading.adapters.local_cli.recipes`.
+
+For an endpoint, `kind`, `base_url` and `model` are required. `reasoning_effort` is optional and follows the
+endpoint default when omitted. `pdf_dpi` accepts integer targets from 72 through 600.
+For targets above 150, oversized pages use the highest resolution that fits within 32 megapixels.
+`timeout_s` is how many seconds one chat call may take, an integer from 1 through 86400.
+A slow local model writing a long JSON reply can need far more than the 300 second default.
+`base_url` must be an `http` or `https` URL with a host and no user or password in it,
 because this file is committed. The scheme is lowercase, as the schema pattern requires, and a
 Python mapping is held to the same rule as a file. `key_env` must be an uppercase variable name outside the
 `OPENREADING_` prefix, which belongs to operator settings. Absent, the endpoint is called with no
@@ -40,9 +75,8 @@ key. The name is a backend id, so it follows the built-in slug shape (`openroute
 and hyphenated).
 
 `openreading.yaml` is operator configuration, and it often arrives with a repository you cloned.
-So a profile's key is bound to the profile's endpoint, and a file can only reach a key you gave
-that endpoint. Four rules hold it, and each stops one way a committed file could send your key to
-a host its author chose.
+For an OpenAI-compatible profile, a saved key is bound to the configured endpoint origin.
+Four rules stop a committed file from sending your key to a host its author chose.
 
 - A profile can never name a variable a built-in backend declares, such as `ANTHROPIC_API_KEY`.
 - A profile with `key_env` must use `https`, unless its host is `localhost`, `127.0.0.0/8` or
@@ -158,7 +192,10 @@ _ALT_FILENAME = "openreading.yml"
 # The shapes a `providers:` entry may take. The slug pattern is the one new built-ins follow
 # (`scripts/new_adapter.py`), and the variable pattern is the conventional environment shape.
 _PROVIDER_KINDS = frozenset({"openai-compatible"})
-_PROVIDER_KEYS = frozenset({"kind", "base_url", "model", "key_env"})
+_PROVIDER_KEYS = frozenset(
+    {"kind", "base_url", "model", "key_env", "reasoning_effort", "pdf_dpi", "timeout_s"}
+)
+_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 _PROVIDER_REQUIRED = ("kind", "base_url", "model")
 # Every pattern here is applied with `fullmatch`, because `match` lets `$` end before a final
 # newline and `https://x.example/v1\n` passed.
@@ -190,6 +227,16 @@ class LoadedFile:
     policy: dict | None
     path: Path | None
     source_hash: str
+    discovered: bool = False
+
+    def profiles_for(self, *named: str | None, http: bool = False) -> dict:
+        """A project checkout cannot silently select an installed program and its sign-in."""
+        return {
+            name: profile
+            for name, profile in self.providers.items()
+            if profile["kind"] != "local-cli"
+            or ((not self.discovered or name in named) and (not http or profile.get("allow_http")))
+        }
 
     @property
     def providers(self) -> dict:
@@ -340,17 +387,37 @@ def _validated_profile(
 
     if not isinstance(profile, dict):
         raise refuse(at, "a provider profile must be a mapping")
+    if profile.get("kind") == "local-cli":
+        from openreading.adapters.local_cli.recipes import recipe_for
+
+        try:
+            schemas.validate_strategy_config({"version": 1, "providers": {name: profile}})
+        except Exception as exc:
+            raise refuse(at, _format_schema_error(exc)) from exc
+        model = profile["model"]
+        if not model.isprintable() or model != model.strip():
+            raise refuse(f"{at}/model", "provide a printable model name without surrounding spaces")
+        # A regex ending in $ can also match before a final newline.
+        if "reasoning_effort" in profile and not profile["reasoning_effort"].isprintable():
+            raise refuse(f"{at}/reasoning_effort", "provide a printable effort level")
+        try:
+            recipe = recipe_for(profile["tool"])
+        except ValueError as exc:
+            raise refuse(f"{at}/tool", str(exc)) from exc
+        if "reasoning_effort" in profile and not recipe.effort_args:
+            raise refuse(at, "this CLI recipe has no reasoning effort option")
+        return dict(profile)
     unknown = sorted(str(k) for k in profile if k not in _PROVIDER_KEYS)
     if unknown:
         raise refuse(
             at,
-            f"unknown key(s) {', '.join(unknown)}. A profile takes kind, base_url, model, key_env",
+            f"unknown key(s) {', '.join(unknown)}. A profile takes {', '.join(sorted(_PROVIDER_KEYS))}",
         )
     for key in _PROVIDER_REQUIRED:
         if key not in profile:
             raise refuse(at, f"{key!r} is required")
     if profile["kind"] not in _PROVIDER_KINDS:
-        raise refuse(f"{at}/kind", "the only kind is 'openai-compatible'")
+        raise refuse(f"{at}/kind", "choose 'openai-compatible' or 'local-cli'")
     base_url = profile["base_url"]
     if not isinstance(base_url, str):
         raise refuse(f"{at}/base_url", "must be an http or https URL")
@@ -371,6 +438,17 @@ def _validated_profile(
     model = profile["model"]
     if not isinstance(model, str) or not model.strip():
         raise refuse(f"{at}/model", "must be a non-empty model id")
+    if "reasoning_effort" in profile and profile["reasoning_effort"] not in _REASONING_EFFORTS:
+        raise refuse(f"{at}/reasoning_effort", f"choose one of {', '.join(_REASONING_EFFORTS)}")
+    if "pdf_dpi" in profile and (
+        type(profile["pdf_dpi"]) is not int or not 72 <= profile["pdf_dpi"] <= 600
+    ):
+        raise refuse(f"{at}/pdf_dpi", "must be an integer from 72 through 600")
+    # The day-long ceiling catches a value written in milliseconds, such as 1800000.
+    if "timeout_s" in profile and (
+        type(profile["timeout_s"]) is not int or not 1 <= profile["timeout_s"] <= 86400
+    ):
+        raise refuse(f"{at}/timeout_s", "must be a whole number of seconds from 1 through 86400")
     key_env = profile.get("key_env")
     if key_env is not None:
         if not isinstance(key_env, str) or not _ENV_NAME_RE.fullmatch(key_env):
@@ -442,7 +520,14 @@ def load(
             raise ConfigError(f"cannot read config file {path}: {exc.strerror or exc}") from exc
         raw = parse(text, source=str(path))
         source_hash = "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
-    return LoadedFile(raw=raw, policy=raw.get("policy"), path=path, source_hash=source_hash)
+    from openreading.credentials import dotenv_loaded_names
+
+    discovered = config is None and (
+        not os.environ.get(_ENV_VAR) or _ENV_VAR in dotenv_loaded_names()
+    )
+    return LoadedFile(
+        raw=raw, policy=raw.get("policy"), path=path, source_hash=source_hash, discovered=discovered
+    )
 
 
 def apply(

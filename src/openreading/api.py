@@ -22,6 +22,8 @@ An envelope is the schema-valid JSON object returned by a completed operation.
   first (`openreading.schema_bank.apply_default`, called by `build_request`), so its envelope
   carries `schema_ref: "bank:generic@v1"`. A request with no `extraction_schema` gets none.
 - `run_batch(sources, backend=None, **options)` returns a `batch-result.v0.2` envelope.
+  `on_item_start(source)` receives a SourceRef when a worker starts a document.
+  Workers can call it concurrently. A native batch submits the whole group together.
 - `route(source, **options)` returns a `RoutePlan` without executing a backend.
 - `resume_run(run_id, keychain=False)` returns a response and is exported as
   `openreading.resume`.
@@ -45,7 +47,12 @@ A missing path raises `SourceNotFoundError`, which retains ordinary `OSError` at
 
 Backend resolution
 ------------------
-`backend` accepts a registry slug, `None`, or the reserved `strategy:<name>` prefix.
+`backend` accepts a built-in ID, a profile name, `None`, or the reserved `strategy:<name>` prefix.
+For an installed CLI, name the profile directly with `backend="codex-read"` or `backend="claude-read"`.
+Set `model` and optional `reasoning_effort` in that profile in the file or mapping passed as `config=`.
+The command-line shortcut `parse --backend claude --model opus` builds a profile for that invocation only.
+Pass `config=` or export `OPENREADING_CONFIG` before using installed readers through a chain or strategy.
+A discovered project file cannot select an installed account through an unnamed chain on its own.
 `strategy=<name>` is sugar for that prefix. `strategy:none` forces the ordinary resolved chain.
 When no backend is named, `policy.backends` supplies the chain in written order.
 When that list is absent, the chain contains only `pymupdf` as the configuration-free default.
@@ -139,7 +146,7 @@ from openreading.adapters.registry import (
 )
 from openreading.batch.runner import MAX_BATCH_JOBS
 from openreading.batch.sources import DEFAULT_MAX_ITEMS
-from openreading.config import LoadedFile
+from openreading.config import ConfigError, LoadedFile
 from openreading.config import apply as apply_config
 from openreading.config import load as _read_config_file
 from openreading.credentials import (
@@ -206,6 +213,7 @@ _REMOVED_KWARGS = {
 
 def _load_config_file(
     config: str | os.PathLike[str] | dict | LoadedFile | None,
+    backend: str | None = None,
 ) -> LoadedFile | None:
     """`openreading.config.load`, then scope the file's provider profiles to this call.
 
@@ -215,7 +223,14 @@ def _load_config_file(
     point's `_scoped_profiles` wrapper restores the context when the call returns.
     """
     loaded = _read_config_file(config)
-    set_call_profiles(loaded.providers if loaded is not None else None)
+    profiles = loaded.profiles_for(backend) if loaded is not None else {}
+    if loaded and loaded.discovered and backend in (None, "strategy:none"):
+        chain = (loaded.policy or {}).get("backends", [])
+        if any(name in loaded.providers and name not in profiles for name in chain):
+            raise ConfigError(
+                "Select the installed reader with --backend or pass --config explicitly to use this local CLI chain."
+            )
+    set_call_profiles(profiles)
     return loaded
 
 
@@ -991,10 +1006,12 @@ def run(
     `deadline_ms` (BL-169) is the caller's absolute time budget for a DIRECTLY-NAMED backend only,
     forwarded to `run_request`'s named-backend branch (`prepare_named_backend`, BL-153's own
     plumbing). With no override, built-ins use `credentials.DEFAULT_DEADLINE_MS` (2 minutes).
-    A provider profile instead allows 300 seconds per chat call. If an explicit document budget
-    expires partway through a parse, the profile returns the completed pages as partial. The CLI
-    spelling of the same knob is `parse --deadline`, documented in `openreading.cli`. It has no
-    effect on resolved-chain or strategy dispatch, which manage their own node budgets.
+    Outside strategies, a CLI profile applies `timeout_s` per document, including the version check.
+    An OpenAI-compatible endpoint applies it per chat call. Both default to 300 seconds.
+    An explicit `deadline_ms` replaces either limit for a directly named backend.
+    A CLI timeout ends the session. An endpoint can return completed pages as a partial parse.
+    The CLI spelling is `parse --deadline` in seconds. A strategy supplies its own deadline.
+    Its default outer limit is 120 seconds per document. Set `limits.max_duration_per_doc` to change it.
 
     `on_run_armed` is invoked once with the run id immediately after the ledger arms.
     Only a strategy-dispatch path arms one, so a named-backend or resolved-chain run
@@ -1009,7 +1026,7 @@ def run(
         backend = f"strategy:{strategy}"
     # The file is read on every path so a null backend can resolve its configured chain. The
     # strategy half is built only when a strategy could engage through null or `strategy:`.
-    loaded = _load_config_file(config)  # CLI/Python discover cwd, and None uses built-in defaults.
+    loaded = _load_config_file(config, backend)
     strategy_file = None
     if backend is None or backend.startswith(_STRATEGY_PREFIX):
         from openreading.strategies.loader import build_config
@@ -1179,12 +1196,15 @@ def run_batch(
     keep_candidates: bool = False,
     on_progress=None,
     on_preflight=None,
+    on_item_start=None,
     **request_overrides: Any,
 ) -> dict[str, Any]:
     """Run many documents (a mix of files / dirs / globs / http(s) URLs) as ONE batch, returning a
     batch-result envelope (internal/design/batch-intake.md §6). Composes the single-document `run()`
     per item via the platform runner — the single-document contract is untouched. `on_progress`
     (done, total, item) and `on_preflight` (resolved, backend) are optional CLI hooks.
+    `on_item_start(source)` runs on the worker before each individual read.
+    Native batches emit preflight and completion events only.
     `keep_candidates` is a named parameter, not a request override: it is a per-run execution
     choice `run()` consumes, and the native path would otherwise hand it to `build_request`.
 
@@ -1223,7 +1243,7 @@ def run_batch(
     # isolated into that item's `error` and never raised (M6) — correct for a document that could
     # not be read, wrong for a policy the operator mistyped, which would otherwise come back as N
     # identical item errors and a zero exit instead of one refusal.
-    loaded = _load_config_file(config)
+    loaded = _load_config_file(config, backend if strategy is None else None)
 
     if env_file:
         load_dotenv(env_file)
@@ -1273,6 +1293,8 @@ def run_batch(
 
     def run_one(src, idem):
         source = src.ref.path or src.ref.url
+        if on_item_start is not None:
+            on_item_start(src.ref)
         return run(
             source,
             # The snapshot, not the path: `run` hands a LoadedFile straight back out of

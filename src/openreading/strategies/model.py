@@ -1,5 +1,12 @@
-"""Pydantic mirror of `strategy-config.v0.5.json`, and the reference for what `openreading.yaml`
+"""Pydantic mirror of `strategy-config.v0.7.json`, and the reference for what `openreading.yaml`
 may contain — every node kind, every key, every gate predicate, and every validation rule.
+
+A provider profile names a backend under `providers` for use by any strategy leaf.
+For `kind: local-cli`, specify the installed `tool` and its `model` in that profile.
+Optional settings include `reasoning_effort`, `timeout_s` and the server's `allow_http` switch.
+Supply the configuration explicitly when a strategy invokes an installed CLI profile.
+Strategies supply a deadline in place of the profile's `timeout_s`. The outer limit defaults to
+120 seconds per document. See §6.4 for `limits.max_duration_per_doc` and §6.1 for parallel calls.
 
 A **strategy** is a named recipe for which backends run — in what order or in parallel — and
 when to move on. The file draws rails (eligible actions, thresholds, budgets); any executor — the
@@ -748,14 +755,14 @@ result while a failed step has none. Forcing one syntax onto both made both wors
 6. Budgets, timeouts, deadlines
 ===============================
 
-6.1 The two currencies — `budget:` attaches to any node
--------------------------------------------------------
+6.1 Where a time budget takes effect
+------------------------------------
 
-- `max_duration` — Converted once, at node entry, into an absolute deadline that bounds every
-  nested node's orchestration loop and the driver calls of cascade / paged-cascade leaves
-  (`deadline_ms - started`). A parallel branch's leaf is the exception as shipped: its driver
-  runs with the constant `DEFAULT_DEADLINE_MS`; the node deadline bounds the branch's launch,
-  cancel dispatch and drain, not the driver call itself (see `engine`).
+- Set `budget.max_duration` on the strategy or a nested `steps` block to limit the sequence.
+  Plain `max_time` sets the strategy budget. A budget on a step naming a `backend` passes
+  validation but the engine ignores it. Sequential calls receive the enclosing block's remaining time.
+  A parallel reader's driver receives `DEFAULT_DEADLINE_MS`. The parallel deadline governs
+  branch launch, cancellation and drain (see `engine`).
 - `max_attempts` — Designed as the total attempts that reached a backend across the subtree
   (skips, driver-internal retries and `decider_call`/`judge_call` not counted). **Designed, not
   shipped:** the grammar accepts the key and `validate` reads it for one static warning (§9), but
@@ -767,10 +774,9 @@ result while a failed step has none. Forcing one syntax onto both made both wors
 6.3 Propagation laws
 --------------------
 
-1. **Deadline:** `deadline_at = min(now + max_duration, parent.deadline_at)` at node entry; the
-   absolute time is passed down. The spec additionally clamps leaf `timeout:` to the remaining
-   deadline; the engine never reads leaf `timeout:` (§2.1) — the remaining node deadline is the
-   only per-attempt bound the driver receives.
+1. A sequential block's deadline is `min(now + max_duration, parent.deadline_at)`.
+   The driver receives the remaining time. A backend step's own `timeout` (§2.1) and
+   `budget.max_duration` (§6.1) have no effect on that deadline.
 2. **Attempts (spec only):** the spec's law — children draw from the innermost enclosing attempt
    budget, `child_effective = min(child_declared, parent_remaining)` — is not implemented; the
    engine never reads `max_attempts` (§6.1). What ships is a refusal: `validate` errors on any
@@ -929,7 +935,7 @@ satisfies "locate"). `validate` also resolves the file's default backend chain.
 10. JSON Schema and editor experience
 =====================================
 
-The config schema is vendored at `src/openreading/schemas/strategy-config.v0.5.json`. Earlier
+The config schema is vendored at `src/openreading/schemas/strategy-config.v0.7.json`. Earlier
 artifacts remain byte-frozen, while the config `version` const stays `1`. This follows the same schema-authority
 convention as request/response/descriptor (and the same wheel force-include gotcha). Shorthands
 are encoded as titled `oneOf: [string, array, object]` branches so editor completion stays clean.

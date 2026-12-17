@@ -127,34 +127,83 @@ milliseconds.
 
 ## The schema bank examples
 
-The `bank/` folder holds one synthetic document for each schema in the schema bank, and the record
-a correct reading of that document produces. An expected record is the answer key a test checks
+The schema bank supplies named sets of fields that OpenReading can request from a reader.
+The `bank/` folder contains example documents and expected records, including records for the January statement above. An expected record is the answer key a test checks
 the schema against. `tests/test_schema_bank.py` validates each record against its bank schema
-offline, so a schema that rejects its own proof document fails `make verify`. The keyed
-`tests/test_schema_bank_live.py` sends each document to every backend that claims schema
-extraction. Run `openreading schema list` to see the bank.
+offline, so a schema that rejects its own proof document fails `make verify`.
+The [installed CLI live tests](../tests/test_local_cli_live.py) exercise the examples with an explicitly chosen model.
+Run `openreading schema list` to see the bank.
 
 | File | Pages | What it is | Proves |
 |---|---|---|---|
 | `bank/rfq_ardent_letter_quote.pdf` | 1 | a manufacturing request for quotation with line items and quantity breaks | `rfq` |
-| `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block` |
-| `bank/cta_pellucid_short.pdf` | 1 | a short clinical trial agreement with numbered clauses | `clinical_trial_agreement` |
+| `bank/drawing_mounting_bracket_asme.pdf` | 1 | an engineering drawing with an ASME-style title block | `drawing_title_block@v4` |
+| `bank/cta_pellucid_short.pdf` | 4 | a short clinical trial agreement with numbered clauses | `clinical_trial_agreement` |
+| `bank/drawing_guide_rail.pdf` | 1 | an individual sheet with alternate part numbers and a two-line finish specification | `drawing_title_block@v4` |
+| `bank/drawing_display_stand.pdf` | 1 | a base and two posts with a dimension chain across the base | `drawing_title_block@v4` |
+| `bank/drawing_cable_guide.pdf` | 1 | a sleeve with a bore, exposed projection and referenced drawing | `drawing_title_block@v4` |
+| `bank/rfq_drawing_reference.pdf` | 1 | a product identified by drawing number in the description | `rfq@v2` |
 | `john_smith_1000_2026_01.pdf` | 1 | the January statement above, read with a hand-written record for each schema | `bank_statement`, `generic` |
 
-All four are synthetic, and every name, number and amount in them is invented. The first three
+All eight documents are synthetic. The first three
 come from the OpenReading lab's document generator, version 0.2.0, with seed 20261116 and the
-cases `rfq_letter_0000`, `dwg_asme_0000` and `cta_short_0000`. The generator's own truth record
-for each case is the expected record, so it is exact by construction. The records sit beside the
-files as `bank/<name>.expected.json`.
+cases `rfq_letter_0000`, `dwg_asme_0000` and `cta_short_0000`. Their expected records sit
+beside the documents as `bank/<name>.expected.json`. The bracket drawing and agreement use the
+generator's original expected records.
 
 The January statement did not come from that generator, so its two records are written by hand:
 `bank/john_smith_1000_2026_01.bank_statement.expected.json` and
 `bank/john_smith_1000_2026_01.generic.expected.json`. The first confirms the statement carries
 every property the `bank_statement` schema requires.
 
-The RFQ record's `response_due` ends in `Z`, which the PDF does not print. The `date-time` format
-that the schema asserts requires a time zone, so the record carries one and a reader of the
-document infers it.
+The RFQ letter specifies noon in Boise (UTC-06:00) for its June 11, 2025 deadline.
+Its expected record expresses the same instant in UTC as `2025-06-11T18:00:00Z`.
+
+The [drawing-only request](bank/rfq_drawing_reference.pdf) gives the count and drawing reference in its description.
+Its [record](bank/rfq_drawing_reference.expected.json) carries `quantities: [30]` and `drawing_ref: CG-021`.
+The `rfq@v2` schema accepts a part number, a drawing reference or both for each line.
+
+### Drawing title blocks
+
+`--schema drawing_title_block` selects v4. Use `--schema drawing_title_block@v4` to pin the same version across readers.
+The schema requires the drawing number and revision. You can inspect the fields offline.
+
+```bash
+uv run openreading schema show drawing_title_block@v4
+```
+
+Use `drawing_observations@v1` to inventory individual callouts by view on one sheet.
+The [cable guide observations](bank/drawing_cable_guide.observations.expected.json) show
+why 20.0 appears twice. The assembled height and the sleeve length have different targets.
+Keep these observations separate from the overall dimensions used to select stock.
+
+Request one drawing per extraction. The [cable guide](bank/drawing_cable_guide.pdf) matches the RFQ above.
+Its [record](bank/drawing_cable_guide.expected.json) shows a sleeve with an 8.0 mm bore and 16.0 mm outside diameter.
+The 20.0 mm sleeve has a 14.0 mm exposed projection. Check `scope` before using either measurement.
+The sleeve reference belongs in `referenced_drawings`. The internal-use label belongs in `document_markings`.
+
+Check `material_status` and `finish_status` for shared, part-specific, unstated or unreadable specifications.
+A status leaves the original critical-field check intact. A missing finish can still require review.
+
+The [display stand drawing](bank/drawing_display_stand.pdf) shows a base and two posts per assembly.
+Its [expected record](bank/drawing_display_stand.expected.json) shows the part, dimension, texture and requirement arrays.
+Look for `bank:drawing_title_block@v4` in `schema_check.schema_ref` and read the arrays under `typed_fields`.
+
+- Match each `dimensions.value` row's `part_id` to an `id` in `parts.value` within this response.
+  Detail A has a derived length of `4.750` inches from `.250 + 4.000 + .500`.
+  Check the printed spans against `components` and verify the arithmetic in `expression` before using the result.
+  Detail B has a printed length of `2.500` inches with a tolerance of `±.010`.
+- `surface_finishes.value` separates the general texture of `125` from `63` on the post's top face.
+  The coating stays in `finish.value`. A sheet with no coating specification can trigger a missing finish warning.
+- `general_requirements.value` contains the instruction to remove burrs. `special_requirements.value` records the material certificate requirement.
+
+The [guide rail drawing](bank/drawing_guide_rail.pdf) contains one PDF page marked sheet 2 of 3.
+Its [expected record](bank/drawing_guide_rail.expected.json) keeps revision `"0"` separate from sheet size `"B"`.
+It separates `buyer_part` from the drawing number and lists the two alternate identifiers in `aliases`.
+The finish spans two lines, and the second numbered note continues on the next line.
+
+Read the printed limits under `typed_fields.general_tolerances.value.fractional` and
+`typed_fields.general_tolerances.value.straightness`. The schema leaves the application of those rules to the caller.
 
 ## Running them
 
@@ -164,7 +213,7 @@ Parse one document with one backend:
 uv run openreading parse examples/john_smith_1000_2026_01.pdf --backend pymupdf > pymupdf.json
 ```
 
-Every command on this page prints one or two notices on stderr from PyMuPDF itself, a `fitz`
+The PyMuPDF command can print one or two notices on stderr, a `fitz`
 deprecation warning and a suggestion to use `pymupdf_layout`. Both are PyMuPDF's advice rather
 than errors, and neither reaches the JSON. The command above sends stdout to a file, so those
 notices are all you see. Confirm the run with `jq -r .status.state pymupdf.json`, which prints
@@ -179,6 +228,75 @@ uv run openreading parse 'examples/*.pdf' --backend pymupdf > batch.json
 Inside `batch.json`, `summary` records `"total": 5, "succeeded": 5, "failed": 0`.
 The glob excludes this README and the YAML examples. Passing `examples/` instead recursively
 includes those supporting files, and unsupported formats become failed items in a partial batch.
+
+## Read a mixed folder with an installed CLI
+
+Read a quote and a drawing from the same folder without choosing a document type.
+From the repository root, copy only the source PDFs into a fresh folder to exclude the answer keys from the inputs.
+
+```bash
+work="$(mktemp -d)"
+mkdir -p "$work/inbox/drawings"
+cp examples/bank/rfq_ardent_letter_quote.pdf "$work/inbox/quote.pdf"
+cp examples/bank/drawing_mounting_bracket_asme.pdf "$work/inbox/drawings/bracket.pdf"
+echo "$work"
+```
+
+Sign in to the installed program and choose a model your account can use.
+Each file starts a separate session that can send content to the provider and incur charges.
+Run one of these commands in the same shell. Neither needs a YAML file.
+Both request high reasoning effort for the folder. Omit `--effort high` to keep the program's default.
+
+```bash
+uv run openreading parse "$work/inbox" \
+  --backend claude --model claude-opus-5-5 --effort high \
+  --extract --save-dir "$work/results" > "$work/batch.json"
+```
+
+```bash
+uv run openreading parse "$work/inbox" \
+  --backend codex --model gpt-5.4 --effort high \
+  --extract --save-dir "$work/results" > "$work/batch.json"
+```
+
+Watch the terminal for the active filename and an elapsed time update every ten seconds.
+Each completed response appears under `$work/results` while the batch report waits for both files.
+Use `--progress` to keep live updates when redirecting stderr or `--no-progress` to hide routine messages.
+
+Inspect the report before consuming any fields. A batch can exit 0 and save a partial response.
+Check both the item state and the response state for each file.
+
+```bash
+jq '.summary, (.items[] | {
+  file: .source.relpath,
+  item_state: .state,
+  response_state: .response.status.state,
+  schema: .response.schema_check.schema_ref,
+  error: (.error // .response.status.error)
+})' "$work/batch.json"
+```
+
+An item marked `succeeded` has a saved response even when `response_state` is `partial`.
+With two responses, the files are `results/quote.pdf.json` and `results/drawings/bracket.pdf.json`.
+Check the extracted values against the quote before using them.
+
+```bash
+jq '.typed_fields' "$work/results/quote.pdf.json"
+```
+
+Both extractions use `bank:generic@v1`. To transcribe instead, drop `--extract` and read `.document.markdown` in each response.
+For your own files, replace `"$work/inbox"` with a quoted folder path or a pattern such as `'examples/bank/*.pdf'`.
+Keep results outside the input folder. The [batch guide](../src/openreading/batch/README.md) explains per-file failures and the default limit of 200 inputs.
+
+For detailed line items, this separate read uses the [saved Codex profile](configs/17-installed-cli.yaml).
+`--schema rfq` selects the fields and `--extract` adds instructions. The expected part numbers are `55335-053` and `69669-025`.
+
+```bash
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend codex-read \
+  --schema rfq --extract "Keep each quantity with its part number" > quote.json
+jq '.typed_fields.line_items.value[] | {part_number, quantities}' quote.json
+```
 
 Your own test documents belong in `samples/` at the clone root, which is gitignored for that
 purpose. `scripts/batch_demo.sh` reads that folder by default, and a path argument such as

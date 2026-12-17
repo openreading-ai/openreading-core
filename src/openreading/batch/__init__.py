@@ -8,7 +8,7 @@ native-batch dispatch (M10). Full design record: internal/design/batch-intake.md
 Why a layer, not a loop
 -----------------------
 Running a corpus used to mean shell loops around `parse`, so the user wrote orchestration the
-platform should own: bounded concurrency, per-item failure isolation, honest skip accounting,
+platform should own: bounded concurrency, per-item failure isolation, progress reporting,
 cost roll-up, and a comparable artifact at the end. The batch layer composes the existing
 single-document pipeline without touching it. Three load-bearing choices:
 
@@ -111,8 +111,9 @@ so every adapter batches correctly on day one.
   (or without a sha, e.g. a URL item) none is fabricated. `/v1/batch` never uses the server's
   idempotency cache: a replayed response still carries the original run's `usage` counters,
   which the summary would sum into a total describing work nobody did (DECISIONS D-v3-3).
-- Progress: one stderr line per completed item -- skipped items included, so `[i/N]` always
-  reaches N -- keeping stdout pure JSON.
+- The CLI reports completed items on stderr and keeps stdout available for the final JSON.
+  On a terminal it also announces individual reads and prints elapsed time every ten seconds.
+  Use `--progress` to include those updates in logs or `--no-progress` to hide routine progress.
 - Scope preflight (advisory, stderr, CLI): when more than 10 live items target a directly named
   `hosted_api` backend, print how many calls are about to leave this machine, to whom, and on
   whose key. One call per item is the floor, and a paged document exceeds it. It used to print a
@@ -127,33 +128,29 @@ so every adapter batches correctly on day one.
 
 The envelope: `batch-result.v0.2.json` (`openreading.types.batch`, `schemas.validate_batch_result`)
 ---------------------------------------------------------------------------------------------------
-Required in-band `schema_version` const `"0.1"`; filename == `$id` == const == pydantic default;
-`extra="ignore"` forward tolerance; golden fixtures and the non-additive-diff gate from birth.
-Closed enums (named CLOSED in `$defs`): `status.state` succeeded|partial|failed; item `state`
-succeeded|failed|skipped; item `transport` platform|native. Both new families are registered in
-`openreading.schemas` (`BATCH_RESULT_SCHEMA_FILE` / `validate_batch_result`,
-`CORPUS_REPORT_SCHEMA_FILE` / `validate_corpus_report`) and enrolled in the
-`python -m openreading.schemas validate` sweep that `make verify` runs.
+The batch envelope carries `schema_version` set to `"0.2"`. Its top-level `status.state` summarizes
+the result of the whole run. Each item has a source and one of two states.
 
-    status.state; request {backend, strategy, jobs, source_args} (echo for provenance/replay);
-    items[] {source, state, response|null, error {code, message}|null,
-             transport};
-    summary {total, succeeded, failed, duration_ms, pages_processed?, backends};
-    warnings[] {code, message}
+- A `succeeded` item contains a response. Check `response.status.state` for a partial read.
+- A `failed` item contains an error with a code and an optional message. A format refusal is a failure.
 
-Status rule (`runner.batch_state`): `succeeded` = >=1 succeeded and 0 failed; `partial` = some
-of each; `failed` = 0 succeeded (all failed, all skipped, or empty -- nothing was produced).
-Skips alone never fail a batch that produced something, but an all-skipped batch is `failed`
-with the reason visible per item. Warnings: a non-empty batch with skips carries one
-`items_skipped` entry tallying reasons; an EMPTY item list (empty/hidden-only directory,
-zero-match expansion, `documents: []` body) carries a single `empty_batch` entry and
-`summary.total == 0` -- so silence is never mistaken for a hang or a drop.
+The optional `transport` identifies `platform` or `native` dispatch. The request echo records the
+backend or strategy, worker count and source arguments when present. The summary reports total,
+succeeded and failed counts, plus available timing, page and backend counts.
+
+`runner.batch_state` returns `succeeded` when at least one item succeeded and none failed.
+A mix of successes and failures yields `partial`. Zero successes yields `failed`.
+An empty directory produces `summary.total == 0` and an `empty_batch` warning.
+A glob with no matches raises `SourceNotFoundError` before a batch is created.
+
+`openreading.schemas` registers the batch and corpus schemas with `validate_batch_result` and
+`validate_corpus_report`. The `python -m openreading.schemas validate` check covers both families.
 
 Native batch: the opt-in adapter protocol (`adapters.base.NativeBatchAdapter`)
 -------------------------------------------------------------------------------
 Descriptor block `batch: BatchIntake {native: "verified"|"claimed"|False, max_items,
-max_concurrency, notes}`. Adapter-descriptor v0.4 added the block, and the current file is
-v0.7. The descriptor carries no in-band schema version, only a filename and an `$id`.
+max_concurrency, notes}`. Adapter-descriptor v0.4 added the block. The descriptor version appears
+in the filename and `$id`. See `openreading.schemas.DESCRIPTOR_SCHEMA_FILE` for the current version.
 Optional methods `submit_many(reqs, ctx) -> Job` and `normalize_many(job, reqs,
 credentials) -> list[NormalizedResponse | BatchItemError]` live behind a separate
 runtime-checkable Protocol, NOT in the required eight:
@@ -229,16 +226,18 @@ Surfaces
   BL-169; in batch mode it reaches only native dispatch -- `api.run_batch` forwards
   `deadline_ms` to `_run_native` alone, so platform fan-out items keep the single-run default;
   an unnamed backend and `--strategy` ignore it; a value `<= 0` means fail fast, BL-138),
-  `--save-dir DIR` writes each succeeded item's inner response to `DIR/<relpath>.json` (falling
-  back to `<filename>.json`; mirrors compare's fan-out flag) so per-backend envelopes are
-  reusable offline. Stdout is the one envelope; progress/advisories on stderr. Exits: 0 all
+  `--save-dir DIR` publishes each succeeded item's response as it finishes, including partial responses.
+  The path is `DIR/<relpath>.json` with a fallback to `DIR/<filename>.json`.
+  Repeated destinations or collisions with input files defer all saves until the batch finishes.
+  Stdout is the one envelope; progress/advisories on stderr. Exits: 0 all
   succeeded; 4 partial (some items failed); 1 nothing succeeded; 2 unresolvable source, over
   `--max-items` or `--max-jobs`; 3 cannot run at all (credentials, policy, `ScopeRefused`,
   or a native `submit_many` `RetryableError`/deadline); 6 interrupted with `OPENREADING_LEDGER` set (batch keys on the var, not on an armed run)
   (batch-level resume is not supported, so no run id is named).
 - Python: `openreading.run_batch(sources, backend=None, *, strategy, jobs=1, max_jobs=32,
   max_items=200, deadline_ms=None, env_file=None, keychain=False, idempotency_key, on_progress, on_preflight,
-  **request_overrides) -> batch-result dict`; `run()`'s signature is untouched.
+  on_item_start, **request_overrides) -> batch-result dict`. Each platform worker calls
+  `on_item_start(source)` before its read. A native batch has no individual start events.
 - Server: `POST /v1/batch` with `{"documents": [<request.document>...], <shared request
   fields>}` -> envelope, synchronous, `documents[]` capped at `MAX_BATCH_DOCUMENTS`. Directory
   expansion is a client-side concept and does not exist server-side.

@@ -275,8 +275,9 @@ Budgets
 -------
 The outer time budget is `limits.max_duration_per_doc` if set, else the caller's `deadline_ms`,
 else `DEFAULT_DEADLINE_MS` — resolved with `is not None` checks so a deliberate zero ("no time
-budget") survives as an immediate deadline instead of being swallowed by `0 or default`. Each
-node's `budget.max_duration` clamps to its parent's remaining time. Cost budgets were removed;
+budget") survives as an immediate deadline instead of being swallowed by `0 or default`.
+A strategy or nested `steps` block can shorten the remaining time with `budget.max_duration`.
+A sequential step naming a backend inherits the block deadline. Its own budget is ignored.
 `limits:` is time-only. For cascade and paged-cascade leaves the remaining budget reaches the
 adapter as `rc.deadline_ms` (clamped at 0) as well as bounding the driver's wait loop; a
 parallel branch's leaf instead runs with the constant `DEFAULT_DEADLINE_MS` — the node deadline

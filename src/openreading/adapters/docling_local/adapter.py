@@ -9,6 +9,7 @@ The off setting disables OCR even when the adapter's configured default enables 
 Each input format uses its configured provider pipeline, declared in openreading.adapters.docling_local.formats.
 Raster inputs retain the CPU layout and Tesseract stages without enabling table recognition.
 Model-free inputs preserve provider blocks and reported table cells in a synthetic container.
+The profile delegates native DXF drawings to the DXF Reader and identifies that reader in the response.
 Their page_attribution_unavailable warning prevents that container from claiming physical pagination.
 Setup is documented by openreading help docling-local. The docling_local extra installs
 selected docling-slim dependencies, not model weights or the system Tesseract executable.
@@ -52,7 +53,7 @@ from openreading.types.descriptor import (
     Source,
 )
 from openreading.types.enums import BackendType, ChannelGrade, JobState, WaitMode
-from openreading.types.errors import TerminalError
+from openreading.types.errors import TerminalError, UnsupportedFeatureError
 from openreading.types.request import OpenReadingRequest, Outputs
 from openreading.types.runtime import Health, RawResult, RunContext
 
@@ -147,6 +148,8 @@ class DoclingLocalAdapter(BackendAdapter):
             )
 
     def submit(self, req: OpenReadingRequest, ctx: RunContext):
+        from openreading.adapters.dxf.entities import DXFReadError, UnsupportedDWGError
+
         self.assert_supports(req)
         missing_ocr_setup = False
         try:
@@ -173,21 +176,34 @@ class DoclingLocalAdapter(BackendAdapter):
                     else None,
                 )
                 requested = req.features.ocr if req.features else "auto"
-                mode = "off" if requested == "auto" and not config.ocr else requested
-                if mode != "off" and not (config.tesseract_cmd and config.tessdata_path):
-                    missing_ocr_setup = True
-                    raise ValueError("Missing local OCR setup.")
                 filename = req.document.filename or (
                     Path(req.document.path).name if req.document.path else None
                 )
                 if filename is None and req.document.mime_type:
                     suffix = extension_for_mime(req.document.mime_type)
                     filename = "source" + suffix if suffix else None
+                if filename and Path(filename).suffix.lower() == ".dxf" and requested == "force":
+                    raise UnsupportedFeatureError("The DXF reader cannot run OCR.", feature="ocr")
+                mode = "off" if requested == "auto" and not config.ocr else requested
+                if mode != "off" and not (config.tesseract_cmd and config.tessdata_path):
+                    missing_ocr_setup = True
+                    raise ValueError("Missing local OCR setup.")
                 raw = convert_shared(config, data, ocr_mode=mode, filename=filename)
-                if requested == "auto" and mode == "off":
+                if requested == "auto" and mode == "off" and not raw.get("reader"):
                     raw = {**raw, "ocr_skipped": True}
             else:
                 raw = client.convert(data)
+        except UnsupportedDWGError:
+            raise TerminalError(
+                "The local profile requires a DXF export of this DWG.",
+                backend_code="unsupported_format",
+            ) from None
+        except DXFReadError:
+            raise TerminalError(
+                "The DXF drawing could not be read.", backend_code="invalid_dxf"
+            ) from None
+        except UnsupportedFeatureError:
+            raise
         except Exception:
             raise TerminalError(
                 "Local OCR requires DOCLING_LOCAL_TESSERACT and DOCLING_LOCAL_TESSDATA, "
@@ -220,4 +236,6 @@ class DoclingLocalAdapter(BackendAdapter):
 
     def report_cost(self, job):
         assert job.raw is not None
+        if job.raw.payload.get("reader") == "dxf":
+            return infra_only("doc", 1)
         return infra_only("page", len(job.raw.payload["pages"]))

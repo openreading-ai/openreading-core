@@ -109,7 +109,21 @@ uv run openreading backends
 A backend in your list whose key is missing fails when it is reached, and the trail names the
 variable. That is the intended behaviour: if you listed it, you meant it.
 
+For an installed CLI, the offline list checks executable availability. A sign-in probe such as
+`openreading backends --check codex-read` checks the program's account without testing a model read.
+An installed program can still use a remote model service. Review the [CLI profile](../adapters/README.md#installed-cli)
+and the program's settings before adding one to a chain.
+
 ## Recipes
+
+**Select an installed reader.** For a direct read without YAML, use `parse` with
+`--backend claude --model opus` or `--backend codex --model gpt-5.4`.
+These shortcuts apply to one invocation and leave the default chain unchanged.
+A directly named profile can come from a discovered project file.
+To let a default chain or strategy invoke that program, pass a trusted file with `--config PATH`
+or export `OPENREADING_CONFIG`. A path provided only through a project's `.env` file cannot grant this permission.
+For example, [configuration 17](../../../examples/configs/17-installed-cli.yaml) keeps unnamed requests on PyMuPDF.
+An explicit `--backend claude-read` uses the installed Claude Code profile.
 
 **Local only.** Name only backends that run on this machine:
 
@@ -156,11 +170,10 @@ chain did not already contain, so it reorders a restriction rather than widening
 
 ## Not built yet
 
-- Server-side `deadline_ms` does not exist, so `/v1/parse` and `/v1/jobs` cannot raise the 120 s
-  budget (`openreading.server`, "Timeouts").
+- HTTP callers cannot pass a per-request `deadline_ms`. An operator can set a CLI profile's
+  `timeout_s` for direct reads or `limits.max_duration_per_doc` for strategies.
+  See [HTTP time budgets](../server/README.md#load-and-time-budgets).
 - Webhook wait mode has no push path and degrades to polling (`openreading.router.driver`).
-- `MISSING` stays `-` for `anthropic-claude` and `aws-textract` when unconfigured ([Not built
-  yet](../adapters/README.md#not-built-yet)).
 
 ## See also
 

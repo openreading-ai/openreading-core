@@ -180,10 +180,25 @@ def test_fields_required_fires_on_absence_with_aliases():
     assert res.predicates[0].observed == ["invoice_number"]  # only the truly-missing one
 
 
-def test_fields_required_satisfied_no_fire():
-    snap = probe(_resp(typed_fields={"total": TypedField(value="$5")}))
-    res = evaluate_gate({"fields_required": ["total"]}, snap)
-    assert not res.fired
+@pytest.mark.parametrize(
+    ("value", "missing"),
+    [
+        ([], True),
+        ({}, True),
+        (None, True),
+        (" \t", True),
+        (0, False),
+        (False, False),
+        ("$5", False),
+        ([{}], False),
+        ({"quantity": 0}, False),
+    ],
+)
+def test_fields_required_checks_the_field_value(value, missing):
+    snap = probe(_resp(typed_fields={"result": TypedField(value=value)}))
+    res = evaluate_gate({"fields_required": ["result"]}, snap)
+    assert res.fired is missing
+    assert res.predicates[0].observed == (["result"] if missing else [])
 
 
 def test_field_confidence_per_field_map():

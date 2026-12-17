@@ -2,7 +2,7 @@
 `run_one(source, idempotency_key) -> response.v0.4 dict` seam — production wires it to api.run
 (route → materialize → submit → run_to_completion → normalize → validate, unchanged); the runner
 adds only the batch layer: per-item isolation, bounded concurrency, honest aggregation, progress,
-and the skip warning. It never touches the single-document contract."""
+and the empty batch warning. It never touches the single-document contract."""
 
 from __future__ import annotations
 
@@ -135,9 +135,8 @@ def run_batch(
     """Run every source through `run_one` (serial when jobs==1, else a bounded thread
     pool), collect per-item results in INPUT order (M1), aggregate honestly (M8), and assemble the
     batch envelope. Every source the caller named is run: intake does not pre-judge one by its
-    extension, so a format a backend cannot read arrives as that backend's own refusal. But still
-    reach `on_progress`/`_emit` at the point they're classified, so a skip gets its own progress
-    line and the `[N/total]` counter always reaches `total`, not just for items actually run."""
+    extension, so a format a backend cannot read arrives as that backend's own refusal.
+    Progress counts each completed item, including a failure, so the counter reaches the total."""
     items: list[BatchItem | None] = [None] * len(sources)
     to_run: list[int] = []
 
@@ -187,12 +186,11 @@ def assemble_result(
     request_echo: BatchRequestEcho | None = None,
     duration_ms: int = 0,
 ) -> BatchResult:
-    """Turn a finished, input-ordered item list into the batch envelope: honest summary (M8), the
-    status truth table (M5), and a warning — the skip tally for a non-empty batch, or
-    `empty_batch` when no source resolved to a document at all (an empty/hidden-only directory, a
-    zero-match expansion, an empty `documents: []` request body — nothing was silently dropped, it
-    is named in the envelope every surface shares). Shared by the platform runner and the native
-    path so both produce an OBSERVATIONALLY EQUIVALENT envelope (M10)."""
+    """Build the shared envelope for platform and native batches (M10).
+
+    The ordered items determine the summary (M8) and batch status (M5).
+    Add `empty_batch` when no documents resolved, such as a folder containing only hidden files.
+    """
     summary = _summarize(items, duration_ms)
     if not items:
         warnings: list[BatchWarning] | None = [

@@ -7,13 +7,17 @@ the bank. This is the one curated catalog core ships (AGENTS.md, "What belongs i
 The contract
 ------------
 - **Entries.** Each entry is a YAML file in this package, named `NAME.vN.yaml`, and its first line
-  is a comment `# NAME.vN: PURPOSE` that carries the one-line purpose. The five entries are
+  is a comment `# NAME.vN: PURPOSE` that carries the one-line purpose. The five names are
   `generic`, `bank_statement`, `rfq`, `drawing_title_block` and `clinical_trial_agreement`. The
   file is a JSON Schema in YAML form. The same grammar and the same `schema_hash` apply as for a
   file you write yourself (`openreading.schema_io`).
 - **Versions.** `bank_statement` means the latest version of that name, and `bank_statement@v1`
   pins one. A released entry never changes in place, because a pinned name must keep meaning the
-  same fields. A content change ships as a new `.v2.yaml` file beside the old one.
+  same fields. For example, `drawing_title_block` selects `drawing_title_block@v4`.
+  Request one drawing per record. Optional fields distinguish assembly spans, part dimensions,
+  exposed projections and bores. Status fields explain missing specifications without replacing them.
+  In `rfq@v2`, each line identifies a product by part number, drawing reference or both.
+  A reader supplies the components and expression for a derived span. The caller verifies the arithmetic.
 - **Inclusion rule.** An entry enters the bank only with its own proof. It needs a synthetic
   example document in `examples/bank/` and an offline test that the schema accepts the expected
   record for that document. Each `x-read-criticality` label in a domain schema carries a YAML
@@ -50,14 +54,14 @@ file changes.
 
 The generic default
 -------------------
-`openreading parse --extract` without `--schema` sends `generic`, and so does a Python or HTTP
-request whose `extraction_schema` holds only `instructions`. Without it, each backend invented
-its own keys on every run, which nothing could check or compare. `apply_default(req)` returns a
-copy with `extraction_schema.json_schema` set to the `generic` entry. It acts only when
+`openreading parse --extract` without `--schema` puts `generic` in the request. Python and HTTP
+requests whose `extraction_schema` holds only `instructions` get the same default. A common schema
+lets callers compare the same fields across reads. `apply_default(req)` returns a copy with
+`extraction_schema.json_schema` set to the `generic` entry. It acts only when
 `extraction_schema` is present and `json_schema` is absent, leaves the instructions as sent, and
 never mutates `req`. A request with no `extraction_schema`, including one that sets only
-`outputs.typed_fields`, gets nothing (law SX1). The response then reports
-`schema_ref: "bank:generic@v1"` through the hash match above.
+`outputs.typed_fields`, gets no default (law SX1). When OpenReading supplies the generic schema,
+the hash match above identifies it as `bank:generic@v1` in `schema_check.schema_ref`.
 
 Only caller-facing ingress points call it: `openreading.api.build_request` and the server's
 `_parse_request`, `/v1/parse`, and each `/v1/batch` item. A reload never calls it, and no model
@@ -68,8 +72,9 @@ literally, so a journal written before the default existed replays unchanged wit
 Core does not classify the document. Naming a domain schema stays your choice, because a guessed
 `bank_statement` on an invoice would apply criticality labels you never chose.
 
-One default applies on every backend whose descriptor claims `custom_schema_extraction`, and
-there is no per-vendor exception:
+OpenReading selects the default schema before dispatch. The adapter and operation determine
+which fields the reader actually extracts. A valid result can have every generic field missing.
+For example, the following adapters handle the same request differently.
 
 - `mistral_ocr` changes from plain OCR to document annotation with `generic`. The vendor bills
   annotation at a separate per-page price, and core carries no price.
@@ -162,7 +167,7 @@ class BankEntry:
 
     @property
     def ref(self) -> str:
-        """The name `schema_check.schema_ref` carries, such as `bank:rfq@v1`."""
+        """The name `schema_check.schema_ref` carries, such as `bank:rfq@v2`."""
         return f"bank:{self.name}@v{self.version}"
 
     def to_dict(self, include_schema: bool = False) -> dict[str, Any]:

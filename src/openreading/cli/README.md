@@ -46,6 +46,11 @@ Consider using the pymupdf_layout package for a greatly improved page layout ana
 
 ## Mental model
 
+`parse` and `compare` show activity on a terminal even when you redirect stdout to JSON.
+Long runs print elapsed time every ten seconds. For example, `[claude] Still working (10.0s elapsed)`
+means OpenReading is waiting for the read. It gives no estimate of time remaining.
+Use `--progress` when redirecting stderr to a log or `--no-progress` to hide routine messages.
+
 Every run produces three outputs (stdout, stderr, and the exit code), and each can be read alone.
 `stdout` carries the result and nothing else, so a redirect from a result verb captures exactly one
 JSON document.
@@ -82,7 +87,7 @@ exit=3
 `[reducto] missing required credentials/config: REDUCTO_API_KEY. Sign up / configure: …` and the
 exit code is 3. The bracketed tag names what printed the line. A run error carries the backend or
 strategy label. A usage error and an interrupt carry `[parse]`. The batch layer carries `[batch]` or
-`[preflight]`, and progress carries `[i/N]`.
+`[preflight]`. Each batch completion carries `[i/N]`, where `i` counts finished items, including failures.
 
 ### 2. Branch on the exit code
 
@@ -203,6 +208,41 @@ is not one it reads.
 
 ## Recipes
 
+### Run an installed CLI on a file or folder
+
+For one run without YAML, pass `--backend claude --model opus` or `--backend codex --model gpt-5.4` to `parse`.
+The [folder example](../../../examples/README.md#read-a-mixed-folder-with-an-installed-cli) shows how to spot partial responses among the saved files.
+
+| Your choice | `--model ID` | `--effort LEVEL` |
+|---|---|---|
+| `claude` or `codex` without a saved profile of that name | Required. Omitting it exits 2. | Optional. Omit for the program's default. |
+| Saved `local-cli` profile such as `claude-read` | Optional. Omit for the saved model. | Optional. Omit for the saved `reasoning_effort` or the program's default. |
+| Other backends, including `anthropic-claude`, or either strategy selector | Exits 2. | Exits 2. |
+
+Each override applies to every input in this run and leaves the profile file unchanged.
+Choose a level the installed program accepts for the model. A recipe without effort support rejects `--effort` with exit 2.
+
+Use `uv run openreading setup --provider` to [save a profile](../../../examples/configs/README.md#choose-an-installed-cli-and-model) for repeated runs.
+The [installed CLI guide](../adapters/README.md#installed-cli) explains sign-in, permissions and usage charges.
+These commands use the [example configuration](../../../examples/configs/17-installed-cli.yaml) from the repository root.
+Choose one command after confirming its model is available to your account.
+
+```bash
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend codex-read > transcript.json
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend claude-read --effort high \
+  --schema rfq --extract "Keep quantity breaks with their part numbers" > fields.json
+```
+
+Read `.document.markdown` in the transcription and `.typed_fields.line_items.value` in the extraction.
+The RFQ schema works on its own. Here `--extract` adds instructions for that schema.
+Without `--schema`, `--extract` adds the generic schema to the request. Codex and Claude Code apply it to each file.
+Some hosted readers use their own fields. See `uv run openreading help parse` for backend exceptions.
+Put the file or folder first so the parser never treats its name as instructions.
+
+### More shell recipes
+
 **Gate a CI job on a parse.**
 ```bash
 uv run openreading parse sample.pdf --backend pymupdf 2>/dev/null | jq -e '.status.state == "succeeded"' > /dev/null && echo "parse ok"
@@ -249,7 +289,8 @@ uv run openreading parse sample.pdf --backend pymupdf --extract "totals and date
 [pymupdf] unsupported feature (custom_schema_extraction): pymupdf cannot perform schema-driven field extraction; route to an extraction-capable backend (e.g. google-document-ai, reducto)
 exit=3
 ```
-You get a refusal, never geometry-only output pretending to be an answer.
+PyMuPDF refuses this request. Check `uv run openreading help parse` before using either suggested backend.
+The message lists readers that can return fields, but each operation determines which fields you get.
 
 ## How it decides
 
@@ -332,18 +373,24 @@ runs](../batch/README.md) covers what a batch does not save.
 ### Time budgets, and what the engine retries for you
 
 A directly named built-in gets 120 seconds per document by default. A natively dispatched batch gets one hour.
-An OpenAI-compatible provider profile allows 300 seconds per chat call by default. An explicit document
-deadline bounds all its calls together. If time runs out between parse pages, completed pages are returned
+An OpenAI-compatible provider profile allows 300 seconds per chat call by default, and its `timeout_s`
+key changes that. An explicit document deadline replaces the limit and bounds all its calls together. If time runs out between parse pages, completed pages are returned
 with `status.state` set to `partial` and an `output_truncated` warning.
+Outside strategies, an installed CLI profile allows 300 seconds per document by default.
+Set `timeout_s` on the profile, or use `--deadline` for one directly named single-document run.
+A timeout ends the session. A retry can use the account again.
+
 Within its retry budget the router retries a backend that returned a retryable
 error, waiting 500 milliseconds and doubling to a 30 second ceiling. A backend that names its own
 `retry_after` wins whenever its value is larger. The bound is the deadline rather than an attempt
 count, so a slow vendor spends the budget instead of a fixed number of tries.
 
-`--deadline SECONDS` moves that budget for a directly named `--backend`, and for a backend a batch
-dispatches natively. It has no effect on `--no-strategy` and none on `--strategy`, which take their budget
-from the strategy's own `budget.max_duration` or `limits.max_duration_per_doc`. Bound a strategy
-run there rather than on the command line.
+`--deadline SECONDS` also applies to native batch dispatch. It has no effect with `--no-strategy`
+or `--strategy`. A strategy supplies its own deadline in place of the profile's `timeout_s`.
+Its outer limit defaults to 120 seconds per document. The [sequential example](../strategies/README.md#recipes)
+sets top-level `limits: {max_duration_per_doc: 10m}` to share ten minutes across its steps.
+For a shorter limit, set `max_time` on a Plain strategy or `budget.max_duration` on a strategy or nested `steps` block.
+A budget on a step that names a `backend` passes validation but has no effect.
 
 `--deadline 0` means fail fast, so a backend that would have to wait refuses instead. On `pymupdf`
 it still prints `succeeded`, because a local library returns before any wait. On `reducto` with no

@@ -209,7 +209,7 @@ def launch(
         if explicit is not None:
             try:
                 loaded = load_config(explicit)
-                install_profiles(loaded.providers if loaded is not None else None)
+                install_profiles(loaded.profiles_for() if loaded is not None else None)
             except ConfigError as error:
                 print(str(error), file=sys.stderr)
                 return 2

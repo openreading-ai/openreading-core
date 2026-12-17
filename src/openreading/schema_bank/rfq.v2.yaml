@@ -1,4 +1,4 @@
-# rfq.v1: Manufacturing request for quotation: buyer, due date, certifications and line items with quantity breaks, enough to quote from.
+# rfq.v2: Buyer, due date, certifications and requested quantities by part number or drawing reference.
 $schema: https://json-schema.org/draft/2020-12/schema
 title: rfq
 type: object
@@ -61,19 +61,28 @@ properties:
     x-read-criticality: critical  # critical: a missed certification makes the quote non-compliant
   line_items:
     type: array
+    description: >-
+      Read each requested product line, including drawing references and quantities embedded in its description.
+      Use the printed part number, drawing reference or both. Never invent the other identifier.
+      Keep component counts on drawings, charges and totals outside the requested product lines.
     x-read-criticality: critical  # critical: a wrong part number, revision or quantity break misprices the quote
     items:
       type: object
       required:
       - line
-      - part_number
       - quantities
+      if:
+        required: [part_number]
+      else:
+        required: [drawing_ref]
       properties:
         line:
           type: string
           description: Line or CLIN number as printed
         part_number:
           type: string
+          pattern: '\S'
+          description: Copy the stated part number. Leave it absent when the line identifies the product by drawing alone.
         revision:
           type: string
         description:
@@ -88,7 +97,7 @@ properties:
           type: array
           items:
             type: integer
-          description: Every quantity break, ascending
+          description: Capture the requested count or quantity breaks in ascending order, even when printed inside the description.
         unit_of_measure:
           type: string
           description: EA, LB, FT, ...
@@ -97,7 +106,8 @@ properties:
           format: date
         drawing_ref:
           type: string
-          description: Drawing number the line points to, if different from part_number
+          pattern: '\S'
+          description: Copy the drawing number referenced by this line, including a reference inside the description.
   special_instructions:
     type: string
     x-read-criticality: optional  # optional: free text that most requests do not carry

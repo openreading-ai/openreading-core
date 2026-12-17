@@ -24,7 +24,7 @@ An armed strategy run writes three kinds of data:
 - `blobs/<run_id>/<digest>.bin` stores documents and successful responses by SHA-256 digest.
 
 Resume checks the header before execution. A changed plan or unsupported journal version refuses
-resume. For example, changing a provider profile's port or URL path refuses resume before
+resume. For example, changing an endpoint profile's port or URL path refuses resume before
 the next backend call. Restore the recorded configuration to continue, or start a new run.
 Each blob read verifies its recorded digest, so modified content cannot replay as the
 recorded response.
@@ -70,6 +70,10 @@ one JSON object per line.
 Only strategy execution arms the ledger. Direct backend calls and native batch submissions do not
 write a resumable run. A batch can produce one strategy run per item when its items resolve to a
 strategy.
+
+A strategy using an [installed CLI](../adapters/README.md#installed-cli) records the result of a completed step.
+Resuming unfinished work can start a new CLI session with the operator's current sign-in and permissions.
+The ledger cannot restore a live CLI session. Review the account before resuming a billable read.
 
 The journal is a required dependency after arming. An unwritable ledger directory fails before
 backend execution, because continuing would falsely imply that the run is resumable.

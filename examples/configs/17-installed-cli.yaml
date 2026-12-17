@@ -1,0 +1,46 @@
+# Pick a signed-in command and model by naming a profile on each run.
+# Use a model ID your CLI accepts. The IDs below are examples, and access varies by account.
+# Install the program you plan to use and sign in before running a document.
+# The program can contact its provider, spend credits and use its configured tools.
+# For a single run without this file, use --backend claude --model claude-opus-5-5
+# or --backend codex --model gpt-5.4 on the parse command. Add --effort high if supported.
+#
+# Check the configuration without sending a document from the repository root.
+# openreading strategy validate --config examples/configs/17-installed-cli.yaml
+#
+# Choose one of these reads. Each command starts a real session with that CLI.
+# openreading parse examples/bank/rfq_ardent_letter_quote.pdf --backend codex-read \
+#   --config examples/configs/17-installed-cli.yaml --effort high --extract
+# openreading parse examples/bank/drawing_mounting_bracket_asme.pdf --backend claude-read \
+#   --config examples/configs/17-installed-cli.yaml --schema drawing_title_block
+# Pass --model or --effort to override the corresponding setting for one parse.
+# Without --effort, the reader uses reasoning_effort below or its own default.
+# openreading parse examples/bank/drawing_mounting_bracket_asme.pdf --backend claude-read \
+#   --config examples/configs/17-installed-cli.yaml --model claude-fable-5-2 --schema drawing_title_block
+version: 1
+
+providers:
+  codex-read:
+    kind: local-cli
+    tool: codex
+    model: gpt-5.4
+
+  claude-read:
+    kind: local-cli
+    tool: claude-code
+    model: claude-opus-5-5
+    # Direct reads default to 300 seconds per document. A strategy uses its own budget.
+    # Uncomment either setting to change the effort or direct read timeout.
+    # reasoning_effort: high
+    # timeout_s: 600
+
+  # Select this second Claude Code profile with --backend claude-fable on a different task.
+  claude-fable:
+    kind: local-cli
+    tool: claude-code
+    model: claude-fable-5-2
+
+# This default keeps unnamed reads on PyMuPDF until you deliberately change the chain.
+# See the server guide before enabling allow_http on an individual profile.
+policy:
+  backends: [pymupdf]

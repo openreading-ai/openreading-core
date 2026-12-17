@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased installed CLI providers
+
+### Added
+
+- `drawing_observations@v1` records individual callouts by view, including reference dimensions and unclear readings.
+
+- `openreading setup --provider` adds Codex and Claude Code profiles with the model you choose for each task.
+- `parse` and `compare` show progress on terminal stderr, including elapsed time every ten seconds.
+  Use `--progress` to capture live updates in logs or `--no-progress` to suppress routine messages.
+  Batch `--save-dir` publishes each response as it finishes when output paths are distinct from each other and the inputs.
+- `openreading parse` accepts `--backend claude` or `--backend codex` with `--model ID` for one file or a folder.
+  Add `--effort high` to request a reasoning level supported by the model.
+  You can override a saved CLI profile's model, effort or both for one run without editing YAML.
+- [Example 17](examples/configs/17-installed-cli.yaml) shows how to switch models by profile name for a file or folder.
+  Use `--extract` for generic fields or `--schema rfq` for the named schema.
+- `openreading backends --check NAME` checks the installed reader's sign-in without sending a document.
+  Live reads use that program's tools, permissions and account. They can contact external services.
+- `strategy-config.v0.7` adds `local-cli` profiles and their optional per-profile HTTP opt-in.
+- `adapter-descriptor.v0.9` identifies executable provisioning and authentication managed by the installed CLI.
+
 ## Unreleased criticality scoring
 
 ### Added
@@ -37,11 +57,20 @@
 - `openreading schema list`, `schema list --json` and `schema show NAME`, with a new `openreading help schema` chapter on writing a schema.
 - `schema_check.schema_ref` reads `bank:NAME@vN` when the schema sent is an exact copy of a bank entry.
 - The `nuextract` backend translates a JSON Schema into its own template and passes a native template through unchanged.
-- Three synthetic example documents in `examples/bank/`, one for each domain schema, with their expected records.
+- Seven synthetic documents in `examples/bank/` exercise the extraction schemas alongside their expected records.
 
 ### Changed
 
-- `parse --extract` without `--schema` now extracts the bank's `generic` schema on every schema-capable backend, and the response reports `schema_ref: "bank:generic@v1"`.
+- The bank now ships only `drawing_title_block@v4` and `rfq@v2` for those two names.
+  Bare names select these versions. Retired pins return an unknown schema error.
+  Each RFQ line accepts a printed part number, a drawing reference or both.
+  Drawing records distinguish bore diameters and separate assembly, part and exposed projection measurements.
+  Optional fields describe referenced drawings, handling markings and the availability of material and finish specifications.
+  The schema covers buyer and alternate identifiers, sheet details, tolerances and numbered notes.
+  Optional arrays include `parts`, `dimensions`, `surface_finishes`, `general_requirements` and `special_requirements`.
+  Derived dimensions require the printed components and an expression.
+- `parse --extract` without `--schema` now adds the bank's `generic` schema to the request.
+  The response reports `schema_ref: "bank:generic@v1"` even when a backend returns its own fields.
   A Python or HTTP request whose `extraction_schema` holds only `instructions` gets the same, and so does each `/v1/batch` item.
   A stored request is never rewritten: a journal, an evals case or a calibrate case with instructions only runs as written, and `outputs.typed_fields` alone adds no schema.
   Per backend:
@@ -63,6 +92,29 @@
   Before, a model reply of `{}` or non-JSON produced a response with no channel at all, which broke the response contract and made `parse` exit 1 with a traceback.
 
 ## Unreleased domain extraction
+
+- Strategy config v0.6 adds `pdf_dpi` (72–600) and `reasoning_effort` to chat-completions
+  provider profiles. Pages follow the PDF's display rotation. The defaults are 150 DPI and the
+  endpoint's reasoning setting. Above 150 DPI, oversized pages use the highest resolution that
+  fits 32 megapixels. A warning identifies each reduction.
+- Provider profiles accept `timeout_s` (1–86400), the seconds one chat call may take, default 300.
+  A slow local model writing a long JSON reply can now finish, and benchmarks and strategies use
+  the profile's limit. An explicit `parse --deadline` or `deadline_ms` now replaces the limit,
+  where before it could only shorten it.
+- The built-in `qwen-vl` reader accepts up to eight selected page images together for
+  document-level extraction by default. Set `QWEN_VL_MAX_IMAGES_PER_REQUEST` for your endpoint.
+  An oversized selection fails before rendering. Legacy single-image clients keep a value when
+  other pages return null. Multiple non-null replies for one field produce a partial result that
+  keeps the unambiguous fields.
+- Both chat adapters label extraction images with their original page numbers and reject replies
+  with duplicate JSON keys. Requested field citations carry a warning when the chat response
+  supplies no verified location for a non-null value.
+- The local `dxf` reader decodes verified machining symbols in GDT, AMGDT and AIGDT fonts.
+  Unrecognized symbols preserve the original annotation and produce a partial conversion.
+  Block arrays share the drawing's traversal limit. Requests for table cells receive a warning.
+- `compare --all-ready` reports terminal backend failures on stderr and compares the responses
+  from the remaining readers. A comparison requires at least two responses. Explicit
+  `--backends` selection still stops at the first failure.
 
 - Add `parse --schema FILE`, which sends a JSON Schema file as `extraction_schema.json_schema`.
   The CLI could previously send extraction instructions only. A malformed schema exits 2 before any backend runs.
@@ -713,6 +765,9 @@ and `tests/test_schema_evolution.py` pins every released file byte for byte.
 **`openreading --version`.** It prints the installed package number and exits 0.
 
 ### Fixed
+
+- The `fields_required` strategy predicate and its Plain `missing` spelling flag empty arrays and objects.
+  A strategy requiring `line_items` can call its next configured backend when extraction returns `[]`.
 
 - HTTP validation errors omit document password values, including incorrectly supplied numeric values.
 

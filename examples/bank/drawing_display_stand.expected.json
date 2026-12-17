@@ -1,0 +1,54 @@
+{
+  "drawing_number": "FX-047",
+  "revision": "0",
+  "title": "DISPLAY STAND",
+  "material": "ALUMINUM 5052-H32",
+  "finish": "CLEAR ANODIZE",
+  "general_tolerances": {
+    "linear": ["X.XXX = ±.004"],
+    "angular": "±1°"
+  },
+  "units": "inch",
+  "sheet_number": 1,
+  "sheet_count": 1,
+  "notes": ["1. SUPPLY A MATERIAL CERTIFICATE."],
+  "parts": [
+    {"id": "A", "name": "BASE", "quantity": 1, "quantity_basis": "PER ASSEMBLY"},
+    {"id": "B", "name": "POST", "quantity": 2, "quantity_basis": "PER ASSEMBLY"}
+  ],
+  "dimensions": [
+    {
+      "part_id": "A",
+      "dimension": "overall_length",
+      "value": "4.750",
+      "unit": "inch",
+      "source": "derived",
+      "components": [".250", "4.000", ".500"],
+      "expression": ".250 + 4.000 + .500",
+      "view": "Plan view, left tab through the body to the right tab"
+    },
+    {
+      "part_id": "A",
+      "dimension": "overall_width",
+      "value": "1.200",
+      "unit": "inch",
+      "source": "printed",
+      "view": "Plan view, upper to lower edge of the base"
+    },
+    {
+      "part_id": "B",
+      "dimension": "overall_length",
+      "value": "2.500",
+      "unit": "inch",
+      "tolerance": "±.010",
+      "source": "printed",
+      "view": "Front view, top to bottom of the post"
+    }
+  ],
+  "surface_finishes": [
+    {"value": "125", "applies_to": "GENERAL"},
+    {"value": "63", "applies_to": "TOP FACE", "part_id": "B", "view": "Front view"}
+  ],
+  "general_requirements": [{"text": "REMOVE BURRS."}],
+  "special_requirements": [{"text": "SUPPLY A MATERIAL CERTIFICATE."}]
+}

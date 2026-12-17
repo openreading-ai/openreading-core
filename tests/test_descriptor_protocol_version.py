@@ -26,10 +26,10 @@ def _desc(**over) -> dict:
     return body
 
 
-def test_descriptor_v08_is_current():
+def test_descriptor_v09_is_current():
     # the "which file is current" pin migrates forward with each bump (established convention —
     # see tests/test_descriptor_idempotency_cancel.py's own comment on the v0.6->v0.7 move).
-    assert schemas.DESCRIPTOR_SCHEMA_FILE == "adapter-descriptor.v0.8.json"
+    assert schemas.DESCRIPTOR_SCHEMA_FILE == "adapter-descriptor.v0.9.json"
 
 
 def test_v07_descriptor_is_additive_a_v06_descriptor_still_validates():

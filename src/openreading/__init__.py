@@ -1,16 +1,13 @@
 """OpenReading: one unified API for document processing.
 
-One request shape, one response schema over 15 backends (hosted APIs, OSS libraries, an OCR
-binary, self-hosted models) so a caller swaps `backend` from `pymupdf` to `reducto` to
-`aws-textract` and nothing else changes. You bring your own key, so the charges land on your own
-account. Two backends run with no key and no setup, `pymupdf` and `tesseract`. `docling` and
-`qwen-vl` also stay on your own hardware, once you run the service yourself and point
-`DOCLING_SERVE_URL` or `QWEN_VL_ENDPOINT` at it.
+One request and response format covers local libraries, hosted APIs, self-hosted models and installed CLIs.
+A backend is the reader you select by name, such as `pymupdf` or a configured `codex-read` profile.
+PyMuPDF and Tesseract process documents on your machine. An installed CLI may contact its model provider.
+Each program uses its own permissions and sign-in, so review the destination before sending sensitive documents.
 
-This docstring is the self-contained briefing for anyone, human or agent, USING the library. Every
-backend id, flag and JSON shape below is taken from the vendored schemas
-(`openreading/schemas/*.json`, the source of truth). Do not invent others. An agent EXTENDING
-the library (a new backend) reads the `openreading.adapters` docstring (`src/openreading/adapters/__init__.py`) instead.
+Use `openreading backends` to discover built-in IDs and configured profile names.
+Check command flags with `openreading <command> --help` and JSON shapes in `openreading/schemas/`.
+To add support for a new reader, start with the `openreading.adapters` docstring.
 
 Paths beginning `internal/` name a PRIVATE company repository that a reader of this package does
 not have, and so do decision ids of the form `BL-*`, `AC-*` and `D-v*`. They are maintainer
@@ -88,6 +85,54 @@ it whenever a guide asks for `sample.pdf`:
     from openreading.testing.sample_pdf import build_sample_pdf
     open("sample.pdf", "wb").write(build_sample_pdf())
 
+Installed Codex and Claude Code CLIs
+===================================
+On the command line, `parse` accepts an installed program and a model without a saved profile.
+Each file can use the program's sign-in, configured tools and credits. Choose one authorized command.
+
+    openreading parse inbox/ --backend claude --model claude-opus-5-5 --extract --save-dir out/ > batch.json
+    openreading parse invoice.pdf --backend codex --model gpt-5.4 --effort high
+
+The first command requests generic fields for each input. The second requests a transcription.
+Use `--model` for these shortcuts or to override a saved installed CLI profile for one run.
+Use `--effort high` to override the profile's reasoning effort for every file in this run.
+Other backends, `--strategy` and `--no-strategy` reject both flags. A shortcut creates no persistent backend ID.
+
+With Codex or Claude Code, `--extract` requests the generic fields in `typed_fields`.
+Pass `--schema rfq` alone for specific fields. Add `--extract "Keep quantities with each part"` for instructions.
+Other readers can return their own fields. See `openreading help parse` for backend exceptions.
+Check the values you need in `typed_fields` and the corresponding entries in `schema_check.fields`.
+The generic schema permits an empty record, so `valid` can be true even when every field is missing.
+
+For Python, use a profile in `config=` and pass the profile name as `backend=`.
+The `--model` and `--effort` options belong to `parse`. In Python, set `model` and optional `reasoning_effort` in the profile.
+Run `openreading setup --provider` to save one or supply a configuration mapping directly.
+Use `codex` or `claude-code` for the YAML `tool`. The executable names are `codex` and `claude`.
+The following example starts a real Claude Code session using the repository's sample configuration.
+
+    import openreading
+    reply = openreading.run(
+        "examples/bank/rfq_ardent_letter_quote.pdf",
+        backend="claude-read",
+        config="examples/configs/17-installed-cli.yaml",
+        extraction_schema={"json_schema": openreading.load_schema("rfq")},
+    )
+    print(reply["backend"]["id"], reply["schema_check"]["schema_ref"])
+
+Use `extraction_schema={}` for generic fields or omit it for Markdown and text.
+For a folder, pass a list of sources. Each file gets a separate session and the same schema.
+
+    import openreading
+    batch = openreading.run_batch(
+        ["examples/bank/*.pdf"],
+        backend="claude-read",
+        config="examples/configs/17-installed-cli.yaml",
+        extraction_schema={},
+    )
+    print(batch["summary"]["succeeded"])
+
+The program can spend credits on every read. See `openreading.adapters.local_cli` for output limits.
+
 Recipes (copy-paste)
 ====================
 Parse one document. `source` is a path, an http(s) URL, or raw bytes (NOT a request dict):
@@ -106,11 +151,16 @@ returning a geometry-only result. A null-backend chain may learn this only from 
 refusal, then continue to its next entry.
 Only an optional-but-unavailable channel is a returned envelope + `warnings[]` entry:
 
-    resp = openreading.run("invoice.pdf", backend="reducto",
+    # Reducto defaults to parsing even when you supply a schema. Select extraction explicitly.
+    resp = openreading.run("invoice.pdf", backend="reducto", operation="extract",
                            extraction_schema={"json_schema": {"type": "object", "properties": {
-                               "total": {"type": "string"}, "date": {"type": "string"}}}})
+                               "invoice_total": {"type": "string"}, "vendor": {"type": "string"}}}})
     fields = resp.get("typed_fields")   # {name: {value, type?, confidence?, citations?}}
-    # CLI: openreading parse invoice.pdf --backend reducto --extract "total, invoice date, vendor"
+
+    # Gemini receives both the instructions and the generic schema that OpenReading selects.
+    resp = openreading.run("invoice.pdf", backend="google-gemini",
+                           extraction_schema={"instructions": "total, invoice date, vendor"})
+    # CLI equivalent: openreading parse invoice.pdf --backend google-gemini --extract "total, invoice date, vendor"
 
     # A schema kept in a file, JSON or YAML, loads checked and ready for the same field:
     schema = openreading.load_schema("fields.yaml")   # -> dict; ValueError on a bad file
@@ -124,15 +174,16 @@ Batch a folder -> one JSON. Batch is decided by input FORM: a directory / glob /
 batch, a single file is single-doc. A file the backend cannot take is a `failed` item carrying that
 backend's own reason, never a crash; a per-item failure never aborts the batch:
 
-    env = openreading.run_batch(["invoices/"], backend="pymupdf", jobs=4)   # -> batch-result dict
+    env = openreading.run_batch(["invoices/"], backend="pymupdf", jobs=4,
+                                on_item_start=lambda source: print(source.filename))
     # CLI: openreading parse invoices/ --backend pymupdf > run.json
     #      openreading parse 'scans/**/*.png' --backend tesseract --jobs 4
     #      openreading parse invoices/ extra/w2.png --no-strategy      # routed per file
 
 `jobs` = documents run AT ONCE (pure speed knob; output is identical and input-ordered).
-`max_items` caps expansion (default 200). `--save-dir D` also writes `D/<relpath>.json` per item.
-Write outputs OUTSIDE the batched directory (or under a hidden subdir like `dir/.runs/`), else
-the next batch re-ingests them and they fail on the backend's own terms.
+`max_items` caps expansion (default 200). `--save-dir D` writes `D/<relpath>.json` for each succeeded item,
+including partial responses. Check `items[].response.status.state` before consuming the saved fields.
+Keep outputs outside the input directory so a later batch does not read them again.
 
 Compare backends. Two forms, and only the first is free. Given >=2 already-computed responses
 (dicts or paths) `compare` is PURE: it reads saved envelopes, runs no backend, and costs nothing.
@@ -194,10 +245,15 @@ local or behind a gateway):
     openreading serve
     # GET /healthz · GET /v1/backends · POST /v1/parse {document, backend, ...} -> response
     # POST /v1/batch {documents: [...], backend} -> batch-result · POST /v1/compare {responses}
-    # POST /v1/route · POST /v1/jobs + GET /v1/jobs/{id} (async) · POST /v1/webhooks/{backend_id}
+    # POST /v1/route · POST /v1/jobs + GET /v1/jobs/{id} · POST /v1/webhooks/{backend_id}
     # POST /v1/backends/{id}/liveness (the probe RESULT is always 200, because "backend down" is a
     #   successful diagnostic; only 404 unknown backend / 403 scope_denied / 400 non-numeric
     #   `timeout_s` are raised, all before any probe runs)
+
+For installed CLI profiles, both `POST /v1/parse` and `POST /v1/jobs` wait for the read to finish.
+Direct reads use the profile's `timeout_s`, defaulting to 300 seconds per document.
+A strategy's outer limit defaults to 120 seconds per document. Sequential steps share this budget.
+Set top-level `limits: {max_duration_per_doc: 10m}` to allow ten minutes for the strategy.
 
 Responses on `/v1/parse`, `/v1/batch`, `/v1/compare` are schema-validated before they leave the
 process; async `/v1/jobs` responses come from the same round-trip-tested models but are NOT
@@ -259,14 +315,14 @@ from a source + flags; you construct it by hand only for the server. Extra keywo
 
 Backends
 ========
-`openreading backends` is the live readiness check. `key` = the primary env var (some hosted
-backends need more than one; `OPENREADING_<SLUG>_<KEY>` overrides the service-native name). Its
-MISSING column is not a complete provisioning source: `anthropic-claude` and `aws-textract` print
-`-` there even when unconfigured, so read the table below for those two, or attempt a parse and
-read the error, which does name the variable.
+`openreading backends` checks local availability and includes profiles from the selected configuration.
+For a CLI profile, `backends --check NAME` checks the installed program's sign-in without submitting a document.
+The examples below include built-in IDs and a profile placeholder. Read the adapter catalog for the full list.
 
-    id                            type               key (primary env var)
+    id                            type               credentials or executable
                                                        input formats
+    <local-cli profile>           framework_loader   codex or claude on PATH
+                                                       formats the installed reader accepts
     pymupdf                       oss_library        - (local)
                                                        pdf xps epub mobi cbz svg
     tesseract                     oss_library        - (local; needs the `tesseract` binary)
@@ -302,9 +358,8 @@ Batch & corpus shapes
 =====================
 `batch-result.v0.2`: `{schema_version, status{state: succeeded|partial|failed}, items[],
 summary, warnings?}`. `items[i]` = `{source{relpath, filename, format, sha256, ..}, state:
-succeeded|failed|skipped, response? (a full response.v0.4), error?{code, message},
-transport: platform|native|null. That is null
-on a `skipped` item, which never ran}`. `summary` =
+succeeded|failed, response? (a full response.v0.4), error?{code, message},
+transport?: platform|native}`. `summary` =
 `{total, succeeded, failed, duration_ms, pages_processed, backends{id: count}}`. Batch status: `succeeded` (>=1 ok, 0 failed) / `partial` (some of each) /
 `failed` (0 succeeded).
 
@@ -366,8 +421,8 @@ prose. Branch on:
 - `orchestration.outcome "degraded"` + warning `quality_below_threshold`: every rung gated;
   this is the best result KEPT, not a clean pass -> escalate: a stronger backend, a `compare`
   strategy, or reject.
-- `status.state "partial"`: some channels/pages made it, some did not -> consume what is
-  present; read `warnings[]` for what is missing.
+- For `status.state="partial"`, inspect `status.error`, `warnings` and the channels that are present.
+  An installed reader can return `status.error.code="backend_validation"` for a malformed extraction.
 - warning `fallback_used` / `quality_escalated`: the named backend failed or gated and another
   answered -> fine to consume; log the trail. Unattended, treat `fallback_used` as alert-worthy,
   not routine: the run exits 0 either way, so a permanent host fault (an OCR binary that fell off
@@ -375,10 +430,9 @@ prose. Branch on:
   like a one-off vendor blip until someone reads the trail.
 - warning `confidence_unavailable`: this backend never emits confidence: absence, not zero ->
   do not gate on a number that is not there.
-- A FAILURE, and how you read its class depends on the surface you called. `timeout`,
-  `rate_limited`, `provider_error`, `invalid_input` and `auth` are NOT response values: they are
-  `on_error:` map keys you write in `openreading.yaml`, a config-authoring vocabulary. Do not look
-  for them in output. Per surface:
+- Check failures on the surface you called. A strategy's `on_error` keys describe how to react.
+  Some names also occur in adapter output. For example, an installed CLI can return `timeout`
+  or `rate_limited` as its backend code. The code alone does not tell you whether retrying will help.
     * Python raises a typed exception, and the type IS the branch: `RetryableError` (retry with
       backoff), `TerminalError` (do not retry), `UnsupportedFeatureError`, `ScopeRefused`,
       `MissingCredentialsError`, `PlanExhaustedError`, `UnknownStrategyError`,
@@ -395,19 +449,18 @@ prose. Branch on:
       `PlanExhaustedError` and `UnknownStrategyError` -- so catch those first or a broad
       `except TerminalError` swallows all three. Handling them as `TerminalError` is not WRONG
       (none is retryable), it just loses which one happened.
-    * HTTP returns `error.category`, machine-readable: `scope_denied` (403),
-      `unsupported_feature` (422), `terminal` (424 and 502), `plan_exhausted` (502),
-      `retryable_exhausted` (504), `scope_denied` (403), `unauthorized`, `unknown_backend`,
-      `unknown_strategy`, `bad_request`, `bad_signature`. On 424 the category is `terminal` and the
-      DISCRIMINATOR is `error.backend_code` (`missing_credentials` or `auth_rejected`), with
-      `missing_env[]` naming the vars.
+    * On HTTP errors inspect `error.category` and `error.backend_code` when present.
+      For an installed CLI, a deadline can yield HTTP 504 with `retryable_exhausted` and `timeout`.
+      A usage limit yields HTTP 502 with `terminal` and `rate_limited`.
+      HTTP 424 with `auth_rejected` calls for checking the installed program's sign-in.
+      Missing credentials use `missing_credentials` and can name variables in `error.missing_env`.
     * The CLI gives you the exit code and English on stderr, and exit 3 covers six conditions with
       opposite correct actions, such as a missing dependency and a `RetryableError`. It carries
       no machine-readable discriminator. An agent that must tell them apart
       calls Python or HTTP instead of parsing stderr.
-    * A single-document response never populates `status.error` at all. A batch item does:
-      `items[].error.code`, which is the adapter's `backend_code` when it set one and otherwise the
-      Python exception CLASS NAME. Open set, so match the ones you know and tolerate the rest.
+    * A single-document response can carry `status.error`, even on HTTP 200.
+      Batch failures carry `items[].error.code`. For returned responses also inspect
+      `items[].response.status`. Accept unknown codes in both locations.
   Inside a strategy trace the class is `error(<class>)` on the attempt, and `attempts[].code`
   carries the adapter's own failure code (e.g. `TesseractNotFoundError`). Branch on that `code`,
   not the class: `error(provider_error)` is the catch-all, and a missing local binary or an
@@ -419,14 +472,14 @@ prose. Branch on:
   deadline and IS worth retrying later. The CLI reports both as exit 3.
 - `MissingCredentialsError` (HTTP 424, `backend_code: missing_credentials`): names the exact env
   vars in `missing_env[]` -> provision keys.
-- batch `status "partial"` (CLI exit 4): per-item state + skip reasons enumerate exactly what
-  failed -> retry the failed subset only.
+- For a partial batch (CLI exit 4), check each failed item's reason before retrying that subset.
+  A file the reader refuses remains in the result as a failed item.
 - corpus verdict `divergent`: backends materially disagree on this document -> route it through
   a `compare:` + `then:` strategy.
 
-Why the output can be trusted blind: never fabricate (absence is signal); core holds no fact it
-cannot verify, so what reaches you was measured or came off the wire; the `orchestration` trace
-records machine-readably why every backend ran or did not.
+Check important field values against the source. A valid schema check only establishes that the
+returned values fit the requested structure. An earlier result can survive a later timeout, so
+inspect `orchestration.attempts` and `orchestration.chosen_backend` before accepting a strategy result.
 
 ONE trace vocabulary is closed, and it is not the whole trace. Every attempt's `category` comes
 from `openreading.strategies.trace.CATEGORIES`, a real 13-member frozenset you can import and
@@ -515,11 +568,9 @@ stage or profile grammar, which has no design record anywhere; `warnings[]` has 
 registry (the `openreading.schemas` docstring lists today's known codes, which is a list to read
 rather than an enum to validate against); the
 `orchestration` block's inner shape is not itself schema-validated, so every closed set inside it
-is a code-level guarantee only; `status.error` is never populated on a single-document response;
-`confidence` is populated only where a backend honestly has one; there is no run-stats
-projection. What one invocation actually did (backends eligible, attempted, dispatched; every
-switch and its reason; time and cost with honest unknowns) is spread across `warnings[]` prose,
-strategy `orchestration`, the batch summary and an armed ledger, with no common carrier
+is a code-level guarantee only. A backend can omit confidence. There is no run-stats projection.
+The record of eligible readers, attempts, switches, timing and cost spans several places.
+Inspect `warnings[]`, strategy `orchestration`, the batch summary and an armed ledger
 (design record: `design/run-stats-analytics.md`).
 
 Recently removed, and worth knowing if you read older material about this package: the compliance
