@@ -172,6 +172,11 @@ The schema requires the drawing number and revision. You can inspect the fields 
 uv run openreading schema show drawing_title_block@v4
 ```
 
+Use `drawing_observations@v1` to inventory individual callouts by view on one sheet.
+The [cable guide observations](bank/drawing_cable_guide.observations.expected.json) show
+why 20.0 appears twice. The assembled height and the sleeve length have different targets.
+Keep these observations separate from the overall dimensions used to select stock.
+
 Request one drawing per extraction. The [cable guide](bank/drawing_cable_guide.pdf) matches the RFQ above.
 Its [record](bank/drawing_cable_guide.expected.json) shows a sleeve with an 8.0 mm bore and 16.0 mm outside diameter.
 The 20.0 mm sleeve has a 14.0 mm exposed projection. Check `scope` before using either measurement.

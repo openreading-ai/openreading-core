@@ -24,6 +24,7 @@ EXAMPLES = ROOT / "examples" / "bank"
 COUNTS = {
     "bank_statement@v1": (7, 5, 2, 1),
     "clinical_trial_agreement@v1": (7, 7, 1, 0),
+    "drawing_observations@v1": (2, 3, 3, 0),
     "drawing_title_block@v4": (6, 6, 14, 0),
     "generic@v1": (0, 0, 0, 0),
     "rfq@v2": (5, 6, 3, 0),
@@ -32,6 +33,7 @@ NAMES = sorted({pin.split("@")[0] for pin in COUNTS})
 DOMAIN = [pin for pin in COUNTS if not pin.startswith("generic@")]
 # The expected records that prove each entry, as (entry, record file in examples/bank).
 RECORDS = [
+    ("drawing_observations@v1", "drawing_cable_guide.observations.expected.json"),
     ("rfq@v2", "rfq_drawing_reference.expected.json"),
     ("drawing_title_block@v4", "drawing_cable_guide.expected.json"),
     ("rfq@v2", "rfq_ardent_letter_quote.expected.json"),
@@ -650,3 +652,16 @@ def test_drawing_rejects_unrecognized_status_scope_or_unidentified_reference(key
     assert not check_typed_fields(
         load_schema("drawing_title_block"), {k: TypedField(value=v) for k, v in fields.items()}
     ).valid
+
+
+def test_drawing_observations_distinguish_repeated_values_and_reject_unlocated_measurements():
+    from jsonschema import ValidationError, validate
+
+    schema = load_schema("drawing_observations@v1")
+    row = {"view": "A", "feature": "slot", "callout": ".010 +.002/-.000", "basis": "printed"}
+    packet = {"is_drawing": True, "observations": [row, dict(row, view="B")]}
+    validate(packet, schema)
+    del row["view"]
+    with pytest.raises(ValidationError):
+        validate(packet, schema)
+    validate({"is_drawing": False, "observations": []}, schema)

@@ -4,6 +4,8 @@
 
 ### Added
 
+- `drawing_observations@v1` records individual callouts by view, including reference dimensions and unclear readings.
+
 - `openreading setup --provider` adds Codex and Claude Code profiles with the model you choose for each task.
 - `parse` and `compare` show progress on terminal stderr, including elapsed time every ten seconds.
   Use `--progress` to capture live updates in logs or `--no-progress` to suppress routine messages.
