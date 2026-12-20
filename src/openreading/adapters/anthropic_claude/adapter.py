@@ -1,7 +1,12 @@
 """Anthropic Claude adapter — native-PDF document understanding via the Messages API. Two modes:
 (a) plain → convert the PDF to markdown/text from the generated text blocks (token-stream);
-(b) extraction_schema → tool-use structured extraction (a tool whose input_schema IS the requested
-schema, forced tool_choice), parsing tool_use.input → typed_fields.
+(b) extraction_schema → typed fields from an extraction tool or a JSON response.
+
+Models that reject forced tools accept JSON outputs for simple closed schemas. An open schema
+allows additional keys, so closing it could erase valid fields. For open or more complex schemas
+the prompt requests the extraction tool without forcing it. A missing call returns a partial result.
+Single requests stream to a final message. An explicit OpenReading deadline sets the SDK timeout
+in seconds. The SDK does not repeat a potentially billable submission after a timeout.
 
 BYO API key. Self-serve HIPAA BAA (Anthropic Console) + no-train by default → a verified hosted PHI
 path, but PDFs are eligible inline on the Messages API only (phi_path_constraints). Native-PDF
@@ -23,14 +28,19 @@ Only PDF document blocks enable citations, because image blocks do not accept th
 Environment variables this module reads
 ---------------------------------------
 `ANTHROPIC_BASE_URL` selects the endpoint for both messages and model probes through the broker.
-An unset value uses the Anthropic API. The broker checks a dotenv override before releasing a saved key.
+The broker supplies ANTHROPIC_API_KEY and optional ANTHROPIC_MODEL (default claude-opus-4-8).
+ANTHROPIC_REASONING_EFFORT sets output_config.effort or leaves the model default when unset.
+ANTHROPIC_MAX_TOKENS sets the positive output limit. The default is 8192 tokens.
+An unset ANTHROPIC_BASE_URL uses the Anthropic API. The broker checks a dotenv override before releasing a saved key.
 """
 
 from __future__ import annotations
 
 import base64
+import re
 from typing import Any, Protocol
 
+from openreading.adapters._json_fields import parse_json_object
 from openreading.adapters.base import BackendAdapter
 from openreading.derive import md_to_blocks, md_to_text, pdf_page_count
 from openreading.router.cost import apply_cost_report
@@ -87,9 +97,70 @@ _RETRYABLE_EXC = {
 _MD_PROMPT = "Convert this document to clean, faithful Markdown. Preserve headings, lists, and tables. Output only the Markdown."
 
 
+# On these models tool_choice=tool returns HTTP 400, even with thinking omitted.
+_NO_FORCED_TOOL = re.compile(r"claude-(?:(?:fable|mythos)-5-[12]|(?:opus|sonnet)-5-5)(?:-\d{8})?")
+_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def _closed_schema(node: Any) -> dict[str, Any] | None:
+    """Project a lossless subset of JSON Schema for Claude's constrained decoder.
+
+    The router removes reading annotations before submission. Preserve field names verbatim.
+    Keep the original tool schema when a constraint cannot be represented here.
+    """
+    if not isinstance(node, dict) or not isinstance(node.get("type"), str):
+        return None
+    result = {k: v for k, v in node.items() if k != "$schema"}
+    if result.keys() - {
+        "title",
+        "description",
+        "type",
+        "properties",
+        "additionalProperties",
+        "required",
+        "items",
+        "enum",
+    }:
+        return None
+    if node["type"] == "object":
+        if node.get("additionalProperties") is not False:
+            return None
+        children = node.get("properties", {})
+        if not isinstance(children, dict):
+            return None
+        properties = {k: _closed_schema(v) for k, v in children.items()}
+        if None in properties.values():
+            return None
+        result["properties"] = properties
+    elif node["type"] == "array":
+        result["items"] = _closed_schema(node.get("items"))
+        if result["items"] is None:
+            return None
+    return result
+
+
+def _output_limit(runtime: dict, default: int) -> int:
+    value = str(runtime.get("max_tokens", default))
+    try:
+        if value.isdecimal() and (limit := int(value)) > 0:
+            return limit
+    except ValueError:
+        pass
+    raise TerminalError(
+        "ANTHROPIC_MAX_TOKENS must be a positive integer.", backend_code="invalid_config"
+    )
+
+
 class AnthropicClient(Protocol):
     def create(
-        self, *, model: str, max_tokens: int, messages: list, tools=None, tool_choice=None
+        self,
+        *,
+        model: str,
+        max_tokens: int,
+        messages: list,
+        tools=None,
+        tool_choice=None,
+        output_config=None,
     ) -> dict: ...
 
     # native Message Batches (§7 / Manifest v0.6) — optional; the offline suite injects a fake.
@@ -121,18 +192,18 @@ class _RealAnthropicProbeClient:  # pragma: no cover - real API path, proven by 
 
 
 class _RealAnthropicClient:  # pragma: no cover - real API path
-    def __init__(self, api_key: str, base_url: str) -> None:
+    def __init__(self, api_key: str, base_url: str, *, timeout: float | None = None) -> None:
         import anthropic
 
-        self._client = anthropic.Anthropic(api_key=api_key, base_url=base_url)
+        options: dict[str, Any] = {"max_retries": 0}
+        if timeout is not None:
+            options["timeout"] = timeout
+        self._client = anthropic.Anthropic(api_key=api_key, base_url=base_url, **options)
 
-    def create(self, *, model, max_tokens, messages, tools=None, tool_choice=None) -> dict:
-        kw: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "messages": messages}
-        if tools is not None:
-            kw["tools"] = tools
-        if tool_choice is not None:
-            kw["tool_choice"] = tool_choice
-        return self._client.messages.create(**kw).to_dict()
+    def create(self, **params: Any) -> dict:
+        # The SDK refuses long non-streaming requests before sending a single byte.
+        with self._client.messages.stream(**params) as stream:
+            return stream.get_final_message().to_dict()
 
     def create_batch(self, requests: list[dict]) -> dict:
         return self._client.messages.batches.create(requests=requests).to_dict()  # type: ignore[arg-type]
@@ -201,7 +272,7 @@ def _descriptor() -> AdapterDescriptor:
                 key="api_key",
                 required=False,
                 env=["ANTHROPIC_API_KEY"],
-                description="falls back to the anthropic SDK's ambient ANTHROPIC_API_KEY.",
+                description="API key for the hosted Claude Messages API.",
             ),
         ],
         config_spec=[
@@ -209,7 +280,19 @@ def _descriptor() -> AdapterDescriptor:
                 key="model",
                 env=["ANTHROPIC_MODEL"],
                 example="claude-opus-4-8",
-                description="model override; also settable via request.backend.version.",
+                description="The model ID. The request backend version takes precedence.",
+            ),
+            ConfigField(
+                key="reasoning_effort",
+                env=["ANTHROPIC_REASONING_EFFORT"],
+                example="xhigh",
+                description="Optional effort level supported by the selected model.",
+            ),
+            ConfigField(
+                key="max_tokens",
+                env=["ANTHROPIC_MAX_TOKENS"],
+                example="48000",
+                description="Maximum output tokens per message. Defaults to 8192.",
             ),
         ],
         signup_url="https://console.anthropic.com",
@@ -257,6 +340,16 @@ def _descriptor() -> AdapterDescriptor:
             "results_url JSONL). Async, most <1h, 50% cheaper; <=100k requests / 256MB per batch.",
         ),
         sources=[
+            Source(
+                url="https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2",
+                accessed="2026-12-19",
+                supports="Adaptive thinking, effort levels and restrictions on forced tool calls.",
+            ),
+            Source(
+                url="https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+                accessed="2026-12-19",
+                supports="JSON schema output format for Messages and Message Batches.",
+            ),
             Source(
                 url="https://docs.claude.com",
                 accessed="2026-07-22",
@@ -360,16 +453,8 @@ class AnthropicClaudeAdapter(BackendAdapter):
         creds = (ctx.credentials.values if ctx.credentials else {}) or {}
         api_key = creds.get("api_key")
         if not api_key:
-            # credentials_spec declares `api_key` optional ("falls back to the anthropic SDK's
-            # ambient ANTHROPIC_API_KEY") — but that ambient lookup IS just this one env var, which
-            # the broker above already resolves identically, so there is never actually a second
-            # path. Left unchecked, `anthropic.Anthropic()` constructs fine with no key at all, and
-            # only raises a raw `TypeError` ("Could not resolve authentication method...") deep
-            # inside the first `messages.create()` call — which this adapter's own error mapping
-            # (`_map_error`, below) has no taxonomy slot for beyond a generic `TerminalError`, so it
-            # rendered as an unnamed "Backend error" instead of the named MissingCredentialsError
-            # panel every correctly-required adapter gets. Fail the same
-            # honest way here, before any client call is attempted.
+            # The descriptor keeps the key optional for liveness checks. The SDK defers a
+            # missing key until the first message, where its TypeError hides the setup hint.
             signup = (
                 f" Sign up / configure: {self.descriptor.signup_url}"
                 if self.descriptor.signup_url
@@ -379,8 +464,13 @@ class AnthropicClaudeAdapter(BackendAdapter):
                 f"missing required credentials/config: ANTHROPIC_API_KEY.{signup}",
                 missing=["ANTHROPIC_API_KEY"],
             )
+        timeout = (
+            ctx.deadline_ms / 1000
+            if ctx.deadline_ms is not None and not ctx.deadline_is_default
+            else None
+        )
         return _RealAnthropicClient(
-            api_key, (ctx.runtime or {}).get("base_url") or _DEFAULT_BASE_URL
+            api_key, (ctx.runtime or {}).get("base_url") or _DEFAULT_BASE_URL, timeout=timeout
         )
 
     def _document_b64(self, req: OpenReadingRequest) -> str:
@@ -395,7 +485,7 @@ class AnthropicClaudeAdapter(BackendAdapter):
         )
 
     def _build_params(self, req: OpenReadingRequest, ctx: RunContext) -> tuple[dict[str, Any], str]:
-        """Build the Messages `create` params (model, max_tokens, messages, tools, tool_choice) for a
+        """Build the Messages `create` params for a
         request → (params, mode). Shared by the single submit() and the native batch submit_many()
         so both build byte-identical requests."""
         model = req.backend.version or (ctx.runtime or {}).get("model") or _DEFAULT_MODEL
@@ -425,7 +515,20 @@ class AnthropicClaudeAdapter(BackendAdapter):
         if cite:
             doc_block["citations"] = {"enabled": True}
 
-        params: dict[str, Any] = {"model": model, "max_tokens": self._max_tokens}
+        runtime = ctx.runtime or {}
+        params: dict[str, Any] = {
+            "model": model,
+            "max_tokens": _output_limit(runtime, self._max_tokens),
+        }
+        output: dict[str, Any] = {}
+        effort = runtime.get("reasoning_effort")
+        if effort is not None:
+            if effort not in _EFFORTS:
+                raise TerminalError(
+                    f"ANTHROPIC_REASONING_EFFORT must be one of {', '.join(_EFFORTS)}.",
+                    backend_code="invalid_config",
+                )
+            output["effort"] = effort
         if mode == "extract":
             schema = (req.extraction_schema.json_schema if req.extraction_schema else None) or {
                 "type": "object",
@@ -436,17 +539,27 @@ class AnthropicClaudeAdapter(BackendAdapter):
                 req.extraction_schema.instructions if req.extraction_schema else None
             ) or ""
             prompt = f"{instructions} Extract the requested fields from the document.".strip()
-            params["tools"] = [
-                {
-                    "name": "extract_fields",
-                    "description": "Return the document's extracted fields.",
-                    "input_schema": schema,
-                }
-            ]
-            params["tool_choice"] = {"type": "tool", "name": "extract_fields"}
+            automatic = _NO_FORCED_TOOL.fullmatch(model)
+            closed = _closed_schema(schema) if automatic else None
+            if closed is not None:
+                output["format"] = {"type": "json_schema", "schema": closed}
+            else:
+                params["tools"] = [
+                    {
+                        "name": "extract_fields",
+                        "description": "Return the document's extracted fields.",
+                        "input_schema": schema,
+                    }
+                ]
+                if automatic:
+                    prompt += " Return all fields by calling the extract_fields tool once."
+                else:
+                    params["tool_choice"] = {"type": "tool", "name": "extract_fields"}
         else:
             prompt = _MD_PROMPT
 
+        if output:
+            params["output_config"] = output
         params["messages"] = [
             {"role": "user", "content": [doc_block, {"type": "text", "text": prompt}]}
         ]
@@ -456,13 +569,7 @@ class AnthropicClaudeAdapter(BackendAdapter):
         client = self._get_client(ctx)
         params, mode = self._build_params(req, ctx)
         try:
-            raw = client.create(
-                model=params["model"],
-                max_tokens=params["max_tokens"],
-                messages=params["messages"],
-                tools=params.get("tools"),
-                tool_choice=params.get("tool_choice"),
-            )
+            raw = client.create(**params)
         except (RetryableError, TerminalError):
             raise
         except Exception as e:  # noqa: BLE001
@@ -686,6 +793,27 @@ class AnthropicClaudeAdapter(BackendAdapter):
                 for k, v in (cblock.get("input") or {}).items():
                     typed_fields[k] = TypedField(value=v, citations=cits)
         markdown = "".join(text_parts).strip()
+        stop = raw.get("stop_reason")
+        refused = stop == "refusal"
+        truncated = stop in ("max_tokens", "model_context_window_exceeded")
+        if mode == "extract" and not typed_fields:
+            # A refusal or interrupted stream can contain a syntactically valid JSON prefix.
+            # Neither the JSON payload nor a refusal is a transcription of the document.
+            if (
+                stop == "end_turn"
+                and _NO_FORCED_TOOL.fullmatch(model or "")
+                and slim_req.extraction_schema is not None
+                and _closed_schema(slim_req.extraction_schema.json_schema) is not None
+            ):
+                fields = parse_json_object(markdown)
+                if fields is not None:
+                    typed_fields = {key: TypedField(value=value) for key, value in fields.items()}
+            markdown = ""
+        if refused:
+            markdown = ""
+        if refused or truncated:
+            typed_fields = {}
+        missing = mode == "extract" and not typed_fields
         # C1/C2: document.text is a PLAIN projection of the model's markdown (md_to_text) — never
         # the markdown verbatim. The markdown channel keeps the native markdown.
         text = md_to_text(markdown) if markdown else ""
@@ -700,10 +828,10 @@ class AnthropicClaudeAdapter(BackendAdapter):
                 pages = [Page(page_number=1, blocks=blocks)]
 
         # C10 status.honest: Claude stops at max_tokens on truncation — never a bare SUCCEEDED.
-        truncated = raw.get("stop_reason") == "max_tokens"
+        partial = truncated or refused or missing
 
         resp = NormalizedResponse(
-            status=Status(state=ResponseState.PARTIAL if truncated else ResponseState.SUCCEEDED),
+            status=Status(state=ResponseState.PARTIAL if partial else ResponseState.SUCCEEDED),
             backend=BackendInfo(
                 id="anthropic-claude",
                 type=BackendType.HOSTED_API,
@@ -722,7 +850,13 @@ class AnthropicClaudeAdapter(BackendAdapter):
         if truncated:
             resp.add_warning(
                 "output_truncated",
-                "Claude stopped at max_tokens; the output is incomplete (stop_reason=max_tokens).",
+                f"Claude stopped before completing the response (stop_reason={stop}).",
+            )
+        elif refused:
+            resp.add_warning("refusal", "Claude declined this request.")
+        elif missing:
+            resp.add_warning(
+                "typed_fields_unavailable", "Claude returned no usable extraction.", "typed_fields"
             )
         # §4.3 container rule: the synthetic single-page container is NOT a real page attribution.
         if pages is not None:

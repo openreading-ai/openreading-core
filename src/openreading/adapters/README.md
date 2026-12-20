@@ -29,7 +29,7 @@ After `uv sync --all-extras --dev`, with no keys set, you should see this output
 
 ```
 BACKEND                        TYPE               CONFIGURED  MISSING
-anthropic-claude               hosted_api         no          ANTHROPIC_API_KEY, ANTHROPIC_MODEL
+anthropic-claude               hosted_api         no          ANTHROPIC_API_KEY, ANTHROPIC_MODEL, ANTHROPIC_REASONING_EFFORT, ANTHROPIC_MAX_TOKENS
 aws-textract                   hosted_api         no          AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_REGION, OPENREADING_TEXTRACT_S3_BUCKET
 azure-document-intelligence    hosted_api         no          AZURE_DOCUMENT_INTELLIGENCE_KEY, AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT
 chunkr                         hosted_api         no          CHUNKR_API_KEY
@@ -165,7 +165,7 @@ none means the backend declares no variable of that kind.
 
 | id | type | install extra | required env | optional env |
 |---|---|---|---|---|
-| `anthropic-claude` | hosted_api | `anthropic-claude` | none | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` |
+| `anthropic-claude` | hosted_api | `anthropic-claude` | none | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_REASONING_EFFORT`, `ANTHROPIC_MAX_TOKENS` |
 | `aws-textract` | hosted_api | `textract` | none | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION` or `AWS_DEFAULT_REGION`, `OPENREADING_TEXTRACT_S3_BUCKET` |
 | `azure-document-intelligence` | hosted_api | `azure-document-intelligence` | `AZURE_DOCUMENT_INTELLIGENCE_KEY`, `AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT` | none |
 | `chunkr` | hosted_api | `chunkr` | `CHUNKR_API_KEY` | `CHUNKR_BASE_URL` |
@@ -375,6 +375,34 @@ Source: `OutputChannels` in `src/openreading/types/descriptor.py`, read through
 openreading.adapters.registry import make_adapter, BUILTIN_ADAPTERS; [print(i,
 make_adapter(i).descriptor.to_schema_dict()['output']['channels']) for i in BUILTIN_ADAPTERS]"`. If
 the table and that output disagree, the output is right and the table needs fixing.
+
+## Hosted Claude Messages API
+
+Choose `anthropic-claude` to send documents directly to the Claude API with your own API key.
+This backend bills your API account. The installed `claude` command uses a separate sign-in and may use local tools.
+Set `ANTHROPIC_API_KEY` privately before running the example.
+
+```sh
+ANTHROPIC_MODEL=claude-fable-5-2 ANTHROPIC_REASONING_EFFORT=xhigh ANTHROPIC_MAX_TOKENS=48000 \
+  openreading parse ./sheet.pdf --backend anthropic-claude --schema drawing_observations --deadline 3600
+```
+
+The default model is `claude-opus-4-8`. The request's backend version takes precedence over `ANTHROPIC_MODEL`.
+Omit `ANTHROPIC_REASONING_EFFORT` to keep the model's default. Choose a level the model accepts from
+`low`, `medium`, `high`, `xhigh` and `max`. The default output cap is 8,192 tokens per message.
+Adjust `ANTHROPIC_MAX_TOKENS` within the model's limit. A higher cap can raise the cost of each read.
+
+Single reads stream to one final response. The CLI deadline in seconds sets the SDK timeout.
+In Python, pass `deadline_ms=3600000` for the same setting. The SDK does not retry a submission.
+Both single reads and native batches use the same model, effort, output cap and schema.
+
+[Claude Fable 5.2 rejects forced tool calls](https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2).
+For models with this restriction, simple closed schemas use
+[JSON outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs).
+A closed schema sets `additionalProperties: false` on each object.
+Open or more complex schemas retain their original tool input schema and request a tool call in the prompt.
+Check the response status before using fields. Refusals, missing extractions and truncation return partial results.
+The raw response retains the stop reason and token usage when you request it.
 
 ## Provider profiles
 

@@ -42,7 +42,7 @@ EXPECTED_CONFIG_KEYS = {
     "azure-document-intelligence": {"endpoint"},
     "google-document-ai": {"project_id", "processor_id", "location"},
     "google-gemini": {"model"},
-    "anthropic-claude": {"model"},
+    "anthropic-claude": {"model", "reasoning_effort", "max_tokens"},
     "docling": {"endpoint"},
     "docling_local": {"assets_path", "tesseract_cmd", "tessdata_path"},
     "liteparse": {"tessdata_path", "worker_memory_bytes"},

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased hosted Claude extraction
+
+### Added
+
+- The hosted `anthropic-claude` backend accepts `ANTHROPIC_REASONING_EFFORT` and `ANTHROPIC_MAX_TOKENS`.
+  Single reads stream to a final message and pass explicit timeouts to the SDK.
+  The optional Anthropic dependency now requires version 0.117.1 or newer.
+
+### Fixed
+
+- Fable 5.2 and other models that reject forced calls use structured JSON for simple closed schemas.
+  Other schemas request the extraction tool in the prompt. These settings also apply to native batches.
+- Refusals, truncated messages and missing extraction results return partial status.
+  The SDK no longer repeats potentially billable submissions after a transport error.
+
 ## Unreleased installed CLI providers
 
 ### Added
