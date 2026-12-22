@@ -8,7 +8,7 @@
 ## What this gives you
 
 You have a local parser that is right on documents made by software and wrong on scans. A backend is
-one parser, whether a local library, a self-hosted model, or a hosted API. A stronger backend reads
+a reader such as a library, an installed command or a hosted API. A stronger backend reads
 the scans well, but it is slower or bills every call. You want the cheap one first, the strong one
 only when the cheap result cannot be trusted, and a record of why each call happened. A strategy is
 that rule written once in `openreading.yaml` and invoked by name from the CLI, Python, or HTTP. For
@@ -562,6 +562,45 @@ the leaderboard on.
 
 ## Recipes
 
+**Try an installed reader when local text falls short.** From the repository root, save this file as
+`reader-strategy.yaml`. Choose a model your [installed Codex CLI](../adapters/README.md#installed-cli) can use.
+Set `model` and optional `reasoning_effort` on the profile below. Both `--strategy` and `--no-strategy` reject `--model` and `--effort`.
+The second step can send the file to your model provider and use account credits.
+
+A strategy has 120 seconds per document by default. The top-level `limits` below raises that to ten minutes.
+In a sequential strategy, each step receives the time left after earlier steps.
+The strategy supplies that deadline in place of the CLI profile's `timeout_s`.
+Parallel readers each receive a separate 120-second execution budget.
+
+To shorten the whole sequence, set `max_time` alongside `try` or `budget.max_duration` alongside `steps`.
+To limit one reader within a longer sequence, wrap it in a nested `steps` block and put the budget on that block.
+A step naming a `backend` directly accepts `budget.max_duration` during validation but ignores it at runtime.
+
+```yaml
+version: 1
+limits: {max_duration_per_doc: 10m}
+providers:
+  codex-read: {kind: local-cli, tool: codex, model: gpt-5.4}
+strategies:
+  read_text:
+    try: [pymupdf, codex-read]
+    escalate_when: looks_bad
+```
+
+Pass the file explicitly to authorize this strategy to use the installed program.
+Validation checks the configuration without reading a document. The parse runs the strategy.
+
+```bash
+uv run openreading strategy validate --config reader-strategy.yaml
+uv run openreading parse examples/1040-1988.pdf \
+  --config reader-strategy.yaml --strategy read_text > read-text.json
+uv run openreading explain read-text.json
+```
+
+The scan has little embedded text, so the quality check should send it to Codex.
+Check the attempts and the chosen backend. A timeout can leave the PyMuPDF result in place
+even when the command exits successfully.
+
 **Apply a preset when no backend is named.** Put `defaults: {strategy: offline_first}` above
 `strategies:`. A request with `backend.id: null`, or `openreading.run("sample.pdf",
 backend=None, config="defaults.yaml")`, then runs `offline_first`. `backend.id: "strategy:none"` or
@@ -737,7 +776,7 @@ The category column in `explain` is the closed vocabulary `CATEGORIES` in
 - Also under `openreading.strategies` are `presets` (the cookbook) and `engine` (Outcomes and
   laws, including the score behind `pick: best`). The other two are `decider` (decision points,
   downgrades) and `calibrate` (the sweep report and `quality_bar`).
-- The schema is `src/openreading/schemas/strategy-config.v0.5.json`. The trace rides on
+- The schema is `src/openreading/schemas/strategy-config.v0.7.json`. The trace rides on
   `response.v0.4.json`.
 - `uv run openreading strategy --help`, `explain --help`, `replay --help`, and `calibrate --help`
   document the flags. The exit codes are in `uv run python -m pydoc openreading.cli`, section

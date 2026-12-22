@@ -18,25 +18,24 @@ explains. The comparison also needs the `tesseract` executable on your PATH.
 
     openreading backends
     openreading parse $F --backend pymupdf > out.json
-    openreading parse examples/ --backend pymupdf > all.json
+    openreading parse 'examples/*.pdf' --backend pymupdf > all.json
     openreading compare $F --backends pymupdf,tesseract --format table
 
 `backends` says what runs on this machine and what each other backend still
 needs. The first `parse` reads one document and prints one response envelope.
-The second points the same command at a FOLDER and prints one batch-result
-over every document in it, which is the one-argument difference that most
-readers miss. `compare` runs two backends over one page and shows you the
-lines they read differently.
+The second selects five PDFs and prints one batch result. The final command
+compares the two readings of the same page.
 
     $ jq -r .status.state out.json
     succeeded
-    $ jq -c .summary all.json
-    {"total":6,"succeeded":5,"failed":1,"pages_processed":10,...}
+    $ jq -c '.summary | {total,succeeded,failed}' all.json
+    {"total":5,"succeeded":5,"failed":0}
 
-`examples/` holds five PDFs and a README, so `total` is 6 and the README is a
-FAILED item carrying PyMuPDF's own `unsupported_format` reason. Every source is
-offered to the backend, so nothing is filtered out before it is tried, and the
-count always accounts for every file you pointed at.
+A folder path includes documents and supporting files in its subfolders.
+The quoted glob selects the PDFs and leaves the expected records out.
+
+For an installed Codex or Claude Code CLI, see `openreading help setup`.
+The CLI uses its own account and may send documents to a model provider.
 
 From a clone the command is `uv run openreading`; an installed package puts
 `openreading` on your PATH. Read the topics with `openreading help`.
@@ -119,8 +118,10 @@ In Python, use `is not None` when zero is a valid measured value.
 The value of an extracted field can contain false, zero, or nested nulls.
 Covered positions in a table's `rows` grid can also contain null.
 
-A run with `--schema` adds `schema_check`, which measures `typed_fields`
-against the JSON Schema you sent, field by field. A criticality label is the
+A run with `--schema` or `--extract` adds `schema_check`, which measures
+`typed_fields` against the schema in the request. The generic schema has
+no required fields, so an empty object can pass validation. Check the
+status of each field you need. A criticality label is the
 `x-read-criticality` keyword on a schema property. Its value is `critical`,
 `expected` (the default), `optional` or `ignore`. Each `fields[]` entry names
 a `path`, its criticality and a status of `present`, `missing` or `invalid`.
@@ -219,6 +220,13 @@ For the fields inside a parsed document, run `openreading help response`.
     openreading parse examples/ --backend pymupdf > all.json   # JSON only
     openreading parse examples/ --backend pymupdf 2> run.log   # the story
 
+When stderr is a terminal, `parse` and `compare` announce work as it starts.
+Every ten seconds they show elapsed time for the command. Redirecting stdout
+to a file keeps these updates visible. Use `--progress` to capture them when
+redirecting stderr, or `--no-progress` to suppress routine updates. Batch
+completion lines still appear by default when stderr goes to a file.
+Warnings, partial batch responses and failures remain visible in quiet mode.
+
 A printed envelope is schema-validated before it is printed
 (`schemas.validate_response` / `validate_batch_result`), so a non-conforming
 document never reaches stdout. Only the batch path turns a conformance failure
@@ -236,8 +244,8 @@ lookup, and the interrupt lines. A batch `parse` prints `[batch]` for usage and
 unexpected errors and for the `empty_batch` warning, `[i/N]` for progress, and
 `[preflight]` when `--jobs` exceeds the named backend's descriptor cap.
 Its exit-3 cannot-run line carries the run
-label, not `[batch]`. A `compare` fan-out tags `[<backend>]` on a fanned-out
-backend's FAILURE; a fan-out that succeeds prints nothing per backend.
+label, not `[batch]`. During fan-out, `[compare]` announces each reader when
+progress is enabled. A reader failure carries its own `[<backend>]` tag.
 
 Some lines carry no tag. Argument-parser usage errors and server logs use
 their own formats. A backend's own chatter is redirected from
@@ -460,10 +468,41 @@ is required (else exit 2).
       --schema bank_statement
     openreading parse loan.pdf --strategy cheap_first
 
-Single-document flags:
-  --backend SLUG      one built-in backend (`openreading backends` lists them).
-                      The slug must also resolve in the adapter catalog; a
-                      divergence is exit 2, not a traceback.
+For one run, choose your installed program and model without a YAML file.
+Each file starts a session that can use your account, tools and credits.
+Keep the output directory and batch JSON outside the folder you read.
+
+    openreading parse inbox/ --backend claude --model opus \
+      --effort high --extract --save-dir out/ > batch.json
+    openreading parse invoice.pdf --backend codex --model gpt-5.4
+
+The folder command extracts general fields from each file. The second
+command asks Codex to transcribe the invoice into Markdown and text.
+Either program can do either task. Use `openreading schema show generic`
+to preview the default fields without sending a document.
+
+Reader and output options:
+  --progress          show file starts and elapsed time on stderr even
+                      in a log. Terminals show these updates by default.
+  --no-progress       hide routine updates. Failures and advisories remain.
+  --backend SLUG      one built-in ID or configured profile name.
+                      Run `openreading backends` to list both kinds.
+                      With --model you can also use claude or codex.
+                      An unknown name exits 2.
+  --model ID          required for claude or codex without a saved
+                      profile of that name. For a saved installed CLI
+                      profile, this overrides only the model for this
+                      run. Every file uses the same choice. The YAML
+                      stays unchanged. Other backends, --strategy and
+                      --no-strategy reject this option with exit 2.
+  --effort LEVEL      optional reasoning effort for an installed CLI.
+                      For example, --backend codex-read --effort high
+                      keeps the saved model and sets effort for every
+                      file in this run. Omit the flag to keep the
+                      profile's reasoning_effort or the CLI's default.
+                      The program decides which levels its model accepts.
+                      Other backends, recipes without effort support
+                      and either strategy selector exit 2.
   --strategy NAME     a strategy or preset; the response then carries an
                       `orchestration` block. An unknown name is exit 2
                       (`unknown_strategy`, DECISIONS D-v3-2).
@@ -475,21 +514,32 @@ Single-document flags:
   --operation OP      backend sub-operation (e.g. `AnalyzeLending`,
                       `prebuilt-invoice`).
   --pages N [N ...]   1-based page numbers.
-  --extract [TEXT]    schema-driven field extraction (default instructions when
-                      TEXT is omitted). Without `--schema` it extracts the
-                      bank's `generic` schema, and the response reports
-                      `schema_ref: "bank:generic@v1"`. Mistral then bills
-                      annotation, a separate per-page price. A directly-named
-                      backend that cannot do
-                      it raises `unsupported_feature` (exit 3) instead of
-                      silently returning geometry-only output, which would deny
-                      the ask (DECISIONS D13); the router pre-filters such
-                      backends. `--pages` and `--extract` take a variable
-                      number of values, so name FILE before them or close the
-                      flag list with `--`.
-  --schema NAME|FILE  the schema to extract, which fills
-                      `extraction_schema.json_schema`. The values return under
-                      `typed_fields`. NAME is a bank schema such as
+  --extract [TEXT]    add the generic schema to the request unless you
+                      supply --schema. Codex and Claude Code use it to
+                      extract fields. TEXT adds instructions for readers
+                      that accept them. A detected document type never
+                      changes the requested schema.
+
+                      With reducto, add --operation extract to send the
+                      schema. The default operation calls /parse even
+                      with --extract. The /extract call sends the schema
+                      without the instruction text.
+                      aws-textract, azure-document-intelligence and
+                      google-document-ai return their own fields without
+                      applying the schema. Every generic field can be
+                      missing even when schema_check.valid is true.
+                      The schema_ref identifies the requested schema,
+                      for example bank:generic@v1. Check typed_fields
+                      and schema_check.fields for the values you need.
+                      Mistral bills annotation at a separate per-page price.
+                      For one file, an unsupported request to a named
+                      backend exits 3 (DECISIONS D13). In a folder run,
+                      check each item's state and error. Put FILE before
+                      --extract and --pages or end the options with --.
+  --schema NAME|FILE  select the fields and request extraction even when
+                      you omit --extract. OpenReading fills the request's
+                      `extraction_schema.json_schema` and returns values
+                      under `typed_fields`. NAME is a bank schema such as
                       `bank_statement`, and `bank_statement@v1` pins a
                       version (`openreading help schema`). FILE is a JSON
                       Schema as JSON or YAML. A value with a path separator,
@@ -503,30 +553,25 @@ Single-document flags:
                       Schema, holds an unquoted YAML date, or carries an
                       unknown `x-read-criticality` label exits 2 before any
                       document is opened, so a typo never costs a hosted call.
-                      Quote a date such as `default: "2024-01-01"`. A backend
-                      that cannot extract refuses as `--extract` does (exit
-                      3). The response carries `schema_check` (read `help
-                      response`), and no backend receives an `x-read-*`
-                      keyword.
+                      Quote a date such as `default: "2024-01-01"`. The same
+                      refusal rules apply as for --extract. See
+                      `help response` for the returned `schema_check`.
+                      No backend receives an `x-read-*` keyword.
   --keep-candidates   retain completed parallel alternatives under
                       `orchestration.candidates[]` (what `compare --from`
                       reads). Off by default (payload bloat); no effect on a
                       direct backend run; in batch mode it applies per item
                       (DECISIONS D-v4-14).
-  --deadline SECONDS  absolute wall-clock budget for a directly-named
-                      (`--backend`) backend. Default 120s
-                      (`openreading.credentials.DEFAULT_DEADLINE_MS`): enough
-                      for a synchronous single-page backend, sometimes too
-                      short for a hosted async backend's ordinary workload
-                      (e.g. Textract on a large document) -- raise it rather
-                      than re-running into the same wall. No effect on
-                      `--strategy` / `--no-strategy`, which manage their own
-                      per-node budget. `0` or negative means fail fast: do not
-                      wait at all.
-                      A provider profile instead allows 300s per chat call
-                      when you omit this flag. An explicit deadline covers
-                      all selected pages. If time runs out after some pages
-                      finish, parse returns them with status `partial`.
+  --deadline SECONDS  set a document budget for a directly named backend.
+                      Built-ins default to 120s. Endpoint profiles default
+                      to 300s per chat call. Installed CLI profiles default
+                      to 300s per document. An explicit deadline covers all
+                      selected pages. Zero or less means fail fast.
+                      An endpoint can return completed pages as partial.
+                      A CLI timeout ends that document's session.
+                      Neither --strategy nor --no-strategy uses this flag.
+                      Strategies default to 120s per document. To change
+                      the outer limit, set limits.max_duration_per_doc.
 
 Single-document exits: 0 printed; 2 selector misuse, unknown backend/strategy,
 unresolvable source; 3 cannot run (missing credentials -- the message names the
@@ -561,6 +606,12 @@ took what).
     openreading parse invoices/ --backend pymupdf > run.json
     openreading parse invoices/ extra/w2.png --no-strategy
     openreading parse 'scans/**/*.png' --backend tesseract --jobs 4
+    openreading parse inbox/ --backend codex --model gpt-5.4 \
+      --effort high --extract --save-dir out/ > batch.json
+
+The Codex command requests the same model, effort and fields for each file.
+Each file can start a billable session, including any JSON from earlier
+reads. Save both outputs outside the folder you pass to `parse`.
 
 Batch flags (in addition to the single-document ones):
   --jobs N            concurrent workers. Default 1 (serial: deterministic,
@@ -580,19 +631,26 @@ Batch flags (in addition to the single-document ones):
                       an adapter-appropriate budget (1h for `anthropic-claude`,
                       per its descriptor's "most <1h"). `0` or negative means
                       fail fast.
-  --save-dir DIR      also write each succeeded item's response to
-                      `DIR/<relpath>.json`.
+  --save-dir DIR      write each succeeded item's response as it finishes
+                      to `DIR/<relpath>.json`, including partial responses.
+                      If destinations repeat or overlap input files, all
+                      saves wait until the end and follow input order.
+  --progress          include starts and elapsed time in redirected stderr.
+  --no-progress       hide routine starts, updates and completion lines.
 
-A file whose format the backend cannot take is a SKIPPED item with a reason
-(the backend's own `unsupported_format`) -- never a crash, never a silent
-omission. Per-item isolation (M6) means a failure never raises out of the
-batch, so the stderr progress line (`[i/N] <path> <state> <code>: <message>`)
-is the only place a failed item's message is read. A `[preflight]` advisory
-prints when requested concurrency exceeds a named backend's declared
-limit. A
-`--jobs N` above that backend's
-`descriptor.batch.max_concurrency`, naming N and the cap, because only the
-capped value survives into `request.jobs`. A source list that resolves to zero
+The combined JSON appears on stdout only after the batch finishes.
+Interrupting a batch leaves completed saves in place. Use a fresh output
+directory outside the inputs so earlier runs cannot look like new results.
+
+A directory includes its subfolders. Each selected file can start a
+billable CLI session. A reader's refusal produces a failed item with
+`items[].error`. Inspect `items[].response.status` for partial answers.
+A failure in one file leaves other files eligible for processing.
+
+A `[preflight]` advisory names the requested concurrency and the backend's
+limit when `--jobs N` exceeds `descriptor.batch.max_concurrency`. Only the
+capped value survives into `request.jobs`.
+A source list that resolves to zero
 documents prints the envelope's `empty_batch` warning to stderr so silence is
 never mistaken for a hang. Exits: 0 nothing FAILED; 4 partial (some items
 failed); 1 nothing succeeded (an unknown `--strategy` becomes a failed item per
@@ -627,14 +685,38 @@ labels included, so you can send it as `json_schema` over HTTP or copy it into
 a file you edit.
 
     openreading schema list
+    openreading schema show generic
     openreading schema show bank_statement > my_statement.json
     openreading parse statement.pdf --backend anthropic-claude \
       --schema bank_statement
 
-NAME means the latest version, and NAME@v1 pins version 1. A shipped version
-never changes, so a pinned name keeps meaning the same fields. `generic` has
-no labels, and every other entry labels the fields its reader would act on and
-gives a reason beside each label.
+`parse --extract` adds the generic schema to the request. Readers that
+apply the schema use it to choose fields. See `openreading help parse`
+for exceptions. Use `--schema NAME` alone to request specific fields.
+With Claude Code or Codex, add `--extract "Keep printed identifiers"`
+to supply instructions for that schema.
+
+NAME selects the latest version. NAME@vN pins a version from `schema list`.
+An unavailable pin returns an error. The `generic` schema has no labels.
+Every other entry gives a reason beside each criticality label.
+
+`drawing_title_block` selects v4. Pin it with `drawing_title_block@v4`.
+The schema requires the drawing number and revision. Match a dimension's
+`part_id` in `typed_fields.dimensions.value` to the corresponding `id` in
+`typed_fields.parts.value`. For a derived span, check the reader's
+`components` and `expression` against the drawing. Look for textures in
+`surface_finishes` and instructions in `general_requirements` and
+`special_requirements`.
+
+Read one drawing per request. A dimension's `scope` can distinguish a
+part, an assembly and an exposed projection. Use `internal_diameter` for
+the bore. Check `referenced_drawings` and `document_markings` separately.
+A `material_status` or `finish_status` can explain a missing specification.
+The critical check still reports that specification as missing.
+
+`rfq` selects `rfq@v2`. Each line needs a `part_number`, a `drawing_ref`
+or both. A buyer can print the drawing number and requested quantity in
+the description even when the quantity column is empty.
 
 `--schema` reads a value with a path separator, or ending in .json, .yaml or
 .yml, as a file. It reads anything else as a bank name. No lookup on disk
@@ -643,9 +725,9 @@ in the folder. Write `./rfq` for that file. An unknown name exits 2 and lists
 the names. In Python, `openreading.load_schema` follows the same rule.
 
 To write your own schema, start from `schema show` or from a JSON Schema you
-already have. A schema is a JSON Schema object, written as JSON or YAML. The
-response returns each property you declare under `typed_fields`, and
-`schema_check` reports how the values match your schema. Add the keyword
+already have. A schema is a JSON Schema object, written as JSON or YAML.
+Read returned values under `typed_fields`. The `schema_check` block
+reports missing and invalid fields against your schema. Add the keyword
 `x-read-criticality` to a property to say how much a wrong or missing value
 matters to you. Core reads the label and never sends it to a backend. The
 check reports and never acts: the status, the values and the backend chain
@@ -683,7 +765,7 @@ An annotated schema, saved as invoice.yaml. Quote a date such as
       --schema ./invoice.yaml > out.json
     jq -c '.schema_check | {schema_ref, valid, critical_ok}' out.json
 
-`schema_ref` is `bank:rfq@v1` when the schema you sent is exactly a bank entry
+`schema_ref` is `bank:rfq@v2` when the schema you sent is exactly a bank entry
 and null for your own. `schema list --json` prints the entries as data
 without their schemas.
 
@@ -804,8 +886,13 @@ hides the ones that already answered.
     docling  endpoint  not_configured  no        -        not configured:...
                                           (columns abridged for this page)
 
-The table includes the provider profiles named in your file's `providers:`
-block. This example selects the file explicitly.
+The table includes profiles from the selected file's `providers` block.
+The claude and codex shortcuts in `parse` create no catalog entries.
+Use a configured name such as `claude-read` with `backends --check`.
+An installed CLI profile can appear before you authorize any reads.
+The offline check looks for the executable. Use the profile name with
+`--check` to check sign-in without sending a document. A live sign-in
+check cannot establish which models the account can use.
 
     OPENREADING_CONFIG=./ci/openreading.yaml openreading backends
 
@@ -868,10 +955,12 @@ Only secrets reach the keychain. `keys set` takes a backend slug, never a free
 variable name. Naming one variable after the slug saves only that one, and it
 must be a secret the backend declares. `keys set anthropic-claude
 ANTHROPIC_MODEL` exits 2, because a model name is a setting that stays in the
-environment or `openreading.yaml`. A provider profile in `openreading.yaml`
-counts as a backend, and its one secret is the variable its `key_env` names.
+environment or `openreading.yaml`. An endpoint profile names its optional
+key with `key_env`. Installed CLI profiles use the program's own sign-in.
+For example, sign in with Claude Code to use a `tool: claude-code` profile.
+The key for `anthropic-claude` belongs to the separate hosted API.
 
-A provider profile's key is bound to that profile's endpoint, because a
+An endpoint profile's key is bound to that profile's origin, because a
 cloned repository's `openreading.yaml` could otherwise point a profile at its
 author's host. `keys set openrouter-gpt` saves `OPENROUTER_API_KEY` for
 `https://openrouter.ai` only, so another profile naming the same variable for
@@ -937,10 +1026,10 @@ a failed keychain operation, or an interactive save without a terminal.
 
 setup [--provider] [--config PATH]
 ----------------------------------
-Get a hosted backend working without reading anything else first. `setup` is
-a short run of questions: pick backends, paste each key into a hidden prompt,
-test it, and add what worked to `openreading.yaml`. It needs the `[setup]`
-extra and a terminal.
+Run `setup --provider` to configure Codex, Claude Code or a model endpoint.
+For a backend with an API key, run `setup` and enter the key at the hidden
+prompt. The wizard offers to test it and update `openreading.yaml`.
+Both paths need the `[setup]` extra and a terminal.
 
     OpenReading setup
     Keys are saved to the macOS Keychain. Your shell and .env still take
@@ -967,10 +1056,11 @@ does, saves keys the way `keys set` does, and probes the way `backends
 --check` does, so the wizard and a script never disagree about a backend.
 
 Enter always takes the safe choice: no backend picked, keep a saved key, and
-no to every question. The probe is a network call and the file is committed,
-so each asks first. Every step ends with a ✓, ✗ or - line. After a rejected
-key, the ✗ line names the variable, and you can enter the key again, keep it,
-or remove it. A key no probe answered, because you declined the test or the
+no to every question. The wizard asks before checking a sign-in,
+contacting an endpoint or writing the configuration.
+Every step ends with a ✓, ✗ or - line. After a rejected key, the ✗ line
+names the variable. You can enter the key again, keep it or remove it.
+A key no probe answered, because you declined the test or the
 backend has no free one, is "saved, not tested" and marked -. It is offered
 for `policy.backends` only in its own question, and Enter leaves it out.
 A backend already in the keychain shows as "set up, from keychain",
@@ -982,9 +1072,44 @@ comments included. When it cannot change that one block alone, it changes
 nothing and prints the block to add by hand. The file is `--config PATH`,
 else the one other commands read here, else `./openreading.yaml`.
 
-`setup --provider`, or "Add an LLM provider" in the list, adds an
-OpenAI-compatible endpoint as a backend. A provider profile is a named backend
-in the `providers:` block of `openreading.yaml`. The starting points (OpenAI,
+For one read without saving a profile, use `parse` with
+`--backend claude --model opus` or `--backend codex --model gpt-5.4`.
+
+`setup --provider` adds an installed CLI or a model endpoint. A provider
+profile is a named backend in the `providers:` block of `openreading.yaml`.
+Choose Codex CLI or Claude Code CLI, enter a model ID and name the profile.
+The program must be installed on PATH and signed in under your account.
+The wizard offers a sign-in check without sending a document. This setup
+path can add a CLI profile without an OS keychain.
+
+The profile name becomes the backend ID. For example, choose `codex-read`
+for the `codex` tool or `claude-read` for the `claude-code` tool.
+The latter runs the `claude` command. The `anthropic-claude` backend
+uses a separate hosted API.
+
+    openreading setup --provider
+    openreading backends --check codex-read
+    openreading parse FILE --backend codex-read --extract
+    openreading parse FILE --backend claude-read --schema rfq
+
+Run only the examples for profiles you created. Each file starts a real
+session that can use the program's tools, network access and credits.
+The program decides how to inspect each file. Plain parse transcribes
+it. Use `--extract` for generic fields or `--schema` to name a field set.
+One schema applies to every input in a folder.
+
+Use `parse --backend NAME --model ID` to override a saved CLI model once.
+Use `--effort high` to override `reasoning_effort` with or without a model
+override. Both flags leave the file unchanged.
+Outside strategies, `timeout_s` defaults to 300 seconds per document.
+A strategy shares 120 seconds per document by default. To give a
+sequential strategy ten minutes, set this at the top level of the file.
+
+    limits: {max_duration_per_doc: 10m}
+For chains and strategies, pass `--config PATH` or export
+`OPENREADING_CONFIG`. HTTP also requires `allow_http: true` per profile.
+
+For OpenAI-compatible endpoints the starting points (OpenAI,
 OpenRouter, Groq, Ollama, LM Studio, other) fill in a base URL and a key
 variable for you to confirm. You type the model id. No price, model list or
 capability claim comes with a starting point. The wizard writes the entry,
@@ -997,8 +1122,8 @@ model, including an Ollama model listed with its default `:latest` tag.
 If the list omits your model, setup reports that the endpoint responded and
 still offers it for `policy.backends`. A parse tests the model itself.
 
-Exits: 0 done, with every ✗ already reported. 2 no terminal (use `keys set
---stdin` and `keys list` instead), no `[setup]` extra, or no usable keychain.
+Exits: 0 done, with every ✗ already reported. 2 no terminal, no `[setup]`
+extra, or no usable keychain for a flow that needs saved keys.
 3 an `openreading.yaml` that does not load. 130 stopped with Ctrl+C, after
 naming the keys already saved.
 
@@ -1014,7 +1139,13 @@ losers (`--from run.json` after `parse --keep-candidates`, the winner compared
 against `orchestration.candidates[]`). The comparison is pure; fan-out is
 CLI-only sugar over independent direct parses, run SERIALLY (deterministic
 subject order, one hosted call in flight, so a wide `--all-ready` cannot
-stampede provider rate limits).
+stampede provider rate limits). With `--all-ready`, a terminal error from a
+backend is reported on stderr and the remaining backends run. Explicit
+`--backends` stops at the first backend error.
+
+Terminals show elapsed time and the current reader on stderr. Use
+`--progress` to include updates in logs or `--no-progress` to hide them.
+Comparing saved results reports progress without calling any reader.
 
     openreading compare a.json b.json --format table          # delta-first
     openreading compare a.json b.json --format table --show-agreements
@@ -1055,8 +1186,8 @@ corpus mode. Corpus mode also refuses `--baseline`, `--truth` and
 
 Exits: 0; 2 misuse (<2 subjects, fan-out with more than one document, <2 or
 unknown fan-out backends, `--format diff` with != 2 subjects, mixed subject
-kinds); 3 a fanned-out backend cannot run (missing credentials,
-`ScopeRefused`, `unsupported_feature`, `RetryableError`); 5 inputs are not
+kinds); 3 a backend error stops the run, or `--all-ready` has fewer than
+two responses after skipping terminal failures; 5 inputs are not
 schema-valid responses (unreadable file, invalid envelope) or `--from` on a run
 that kept no candidates (the message explains completed parallel alternatives
 and `--keep-candidates`, DECISIONS D-v4-14); 1 anything else.
@@ -1441,7 +1572,7 @@ point resolved to something other than its configured choice, `downgraded=`;
 dropped backends by stage and code). A file that is a comparison report
 (`subjects` + `fields` + `findings`) renders as the compare table instead. No
 orchestration block: exit 3. A batch-result renders each item's orchestration
-and names skipped, failed or directly parsed items too. If no item carries
+and names failed or directly parsed items too. If no item carries
 orchestration, it exits 3. An unreadable or invalid JSON file also exits 3.
 A corpus comparison report is not a supported `explain` input. Re-run
 `compare` over the saved batch-results with `--format table` to render it.
@@ -1452,13 +1583,12 @@ Re-execute the strategy for the document but take, at each decision point, the
 choice logged in `--trace` (a saved response or bare orchestration JSON) -- the
 TraceDecider (`decider: "trace"` in the new records, DECISIONS D-v3-18). A
 decision absent from the trace takes the engine default (`trace_missing`).
-Deterministic and offline for local backends; it consults no LLM, so the
-LLM-enablement gate is moot. The strategy name comes
-from `--strategy` or the trace (neither: exit 2). A trace whose `config_hash`
-differs from the freshly compiled one is REFUSED (exit 3): its logged decisions
-were made under a different configuration, not merely a
-different document; a trace with no `config_hash` at all is left to the
-per-decision `trace_missing` downgrade.
+Replay reuses decisions and runs the selected readers again. An installed
+CLI can contact its provider and spend credits during replay.
+The strategy name comes from `--strategy` or the trace. Omitting both
+exits 2. A mismatch between the trace and the compiled `config_hash`
+exits 3. If the trace lacks this hash, each missing decision uses the
+`trace_missing` fallback.
 
 calibrate <dataset> --strategy NAME
 ...................................
@@ -1474,8 +1604,9 @@ excluded from `scorer_agreement` rather than silently required; the report's
 `n_scored` (next to `n_docs`) says how many contributed and a `[calibrate]`
 stderr advisory fires when some or all of the sample went unscored -- an
 unlabeled sample would otherwise yield a flat, precise-looking agreement number
-that measured nothing. Offline for local backends. Rung-1 runs under a fixed
-60s deadline; `RetryableError` / `unsupported_feature` exit 3.
+that measured nothing. A first step using an installed CLI can contact
+its provider for each case. The first step runs under a fixed 60s deadline.
+`RetryableError` and `unsupported_feature` exit 3.
 
 Calibration needs a cascade whose first step names one backend. A race such
 as `fast`, or a cascade starting with a parallel step, exits 3. Only numeric
@@ -1949,7 +2080,8 @@ The launcher skips dotenv and never discovers a working-directory config.
 Without --keychain, the process reads the environment only.
 --keychain also reads keys saved with `openreading keys set`.
 Your MCP client config then carries no env block with a key in it.
-No tool runs a hosted backend. Imports use the fixed local profile.
+Imports use the fixed local profile. Listing a CLI reader here does not
+select it for imports. Use `parse --backend NAME` for an installed reader.
 
 This profile accepts one PDF, at most 25 MiB and 100 physical pages.
 It uses local PyMuPDF without OCR, passwords, routing, or hosted fallback.
@@ -1994,8 +2126,9 @@ Exit codes
      errors; `replay` with no strategy name anywhere; `help` with an unknown
      topic; `keys` with conflicting import values, an unknown slug, an
      undeclared variable, no terminal and no `--stdin`, or a keychain failure;
-     `setup` with no terminal,
-     without the `[setup]` extra, or with no usable keychain.
+     `setup` without a terminal or the `[setup]` extra. Default setup also
+     requires a usable keychain. With `setup --provider` you can add an
+     installed CLI without a keychain.
   3  cannot run: missing credentials (names the exact vars + signup URL),
      `auth_rejected`, `unsupported_format` on a named single-document parse,
      `unsupported_feature`, an unreadable `--config` / document / `--trace` /

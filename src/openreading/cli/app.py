@@ -3,10 +3,14 @@ credentials from the environment (`.env` / process env), dispatches to a backend
 and prints the one response schema.
 
     openreading parse   <file> --backend reducto        # run one backend
+    openreading parse   inbox/ --backend claude --model opus --effort high --extract
     openreading route   <file> --run                    # the resolved chain (+ execute it)
     openreading backends                                # which backends are configured, and why not
     openreading backends --check docling                # ...and is it actually answering? (probes)
     openreading benchmark list                          # public corpora and their terms lanes
+
+For a direct `parse`, `--model` and `--effort` override the installed CLI profile for the whole invocation.
+The separate `--extract` option adds a schema to the request. See `openreading help parse` for backend exceptions.
 
 Credentials never travel on the CLI: they are read from the environment by the broker
 (OPENREADING_<SLUG>_<KEY> or the service-native var, e.g. REDUCTO_API_KEY). A `.env` in the
@@ -54,8 +58,11 @@ import json
 import os
 import signal
 import sys
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Literal, TypeGuard
 
 from openreading import __version__ as openreading_version
@@ -107,6 +114,58 @@ from openreading.types.errors import (
     UnsupportedFeatureError,
 )
 from openreading.types.liveness import ProbeKind
+
+_PROGRESS_INTERVAL = 10
+
+
+def _progress_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--progress",
+        action=argparse.BooleanOptionalAction,
+        help="show activity and elapsed time on stderr. Defaults to live updates on terminals. "
+        "Use --progress in a log or --no-progress to hide routine progress",
+    )
+
+
+def _display_name(name: str) -> str:
+    # Signed URLs can carry credentials. Filenames can contain terminal control characters.
+    if is_url(name):
+        return "URL"
+    return name if name.isprintable() else repr(name)
+
+
+@contextlib.contextmanager
+def _progress(mode: bool | None, label: str, activity: str):
+    """Keep the reader on the main thread so deadlines and interrupt handling stay intact."""
+    stream = sys.stderr
+    enabled = stream.isatty() if mode is None else mode
+    started = time.monotonic()
+
+    def report(message: str, *, elapsed: bool = False) -> None:
+        if enabled:
+            suffix = f" ({time.monotonic() - started:.1f}s elapsed)" if elapsed else ""
+            stream.write(f"[{_display_name(label)}] {message}{suffix}\n")
+            stream.flush()
+
+    if not enabled:
+        yield report
+        return
+
+    stop = threading.Event()
+
+    def tick() -> None:
+        while not stop.wait(_PROGRESS_INTERVAL):
+            report("Still working", elapsed=True)
+
+    report(activity)
+    timer = threading.Thread(target=tick, name="openreading-progress", daemon=True)
+    timer.start()
+    try:
+        yield report
+    finally:
+        stop.set()
+        timer.join()
+
 
 # AdapterError subtypes that fold into ONE clean `[label] {e}` stderr line + exit 3 — never the
 # generic `except Exception` crash handler below, which prefixes the raw class name and exits 1.
@@ -198,6 +257,44 @@ def _read_extraction_schema(path: str) -> dict[str, Any]:
         raise _InputFileError(str(e)) from e
 
 
+# These names select installed programs only for an explicit, single-run model choice.
+_CLI_TOOLS = {"claude": "claude-code", "codex": "codex"}
+
+
+def _parse_cli_config(
+    loaded: config.LoadedFile | None, backend: str | None, model: str | None, effort: str | None
+) -> dict:
+    """Give a file or a whole batch one in-memory profile without editing the user's YAML."""
+    flags = " and ".join(
+        flag for flag, value in (("--model", model), ("--effort", effort)) if value is not None
+    )
+    if not backend:
+        raise ConfigError(f"Use {flags} with --backend claude, --backend codex or a CLI profile.")
+    # Passing a mapping to the API counts as explicit configuration. Keep the original
+    # discovery restrictions on every other installed program in the project.
+    profiles = loaded.profiles_for(backend) if loaded else {}
+    profile = profiles.get(backend)
+    tool = _CLI_TOOLS.get(backend)
+    if profile is None and tool:
+        if model is None:
+            raise ConfigError(f"specify --model ID for --backend {backend}")
+        profile = {"kind": "local-cli", "tool": tool}
+    if not profile or profile["kind"] != "local-cli":
+        raise ConfigError(f"Use {flags} with an installed CLI reader. Check --backend {backend}.")
+    if tool and profile["tool"] != tool:
+        raise ConfigError(
+            f"Cannot use {flags} with --backend {backend}. The profile selects a different tool."
+        )
+    selected = dict(profile)
+    if model is not None:
+        selected["model"] = model
+    if effort is not None:
+        selected["reasoning_effort"] = effort
+    config.validate_providers({backend: selected}, source=flags)
+    profiles[backend] = selected
+    return {**(loaded.raw if loaded else {"version": 1}), "providers": profiles}
+
+
 def cmd_parse(args) -> int:
     """`openreading parse`: one document, or a batch when the sources look like one
     (`looks_batch`). Exit codes are in the `openreading.cli` docstring."""
@@ -210,13 +307,27 @@ def cmd_parse(args) -> int:
         )
         return 2
     label = args.backend or (f"strategy:{args.strategy}" if args.strategy else "default")
-    if args.backend:
+    if args.model is not None or args.effort is not None:
+        try:
+            loaded = config.load(args.config)
+        except ConfigError as e:
+            print(f"[parse] {e}", file=sys.stderr)
+            return 3
+        try:
+            args.config = _parse_cli_config(loaded, args.backend, args.model, args.effort)
+        except ConfigError as e:
+            print(f"[parse] {e}", file=sys.stderr)
+            return 2
+    elif args.backend:
         # belt to argparse's `choices` braces: the slug must also resolve in the catalog, so a
         # divergence surfaces as exit 2 here rather than a traceback deeper in the run.
         try:
             make_adapter(args.backend)
         except KeyError as e:
-            print(f"[parse] {e}", file=sys.stderr)
+            if args.backend in _CLI_TOOLS:
+                print(f"[parse] specify --model ID for --backend {args.backend}", file=sys.stderr)
+            else:
+                print(f"[parse] {e}", file=sys.stderr)
             return 2
 
     overrides: dict[str, Any] = {}
@@ -263,9 +374,14 @@ def cmd_parse(args) -> int:
 
     try:
         # backend stdout advisories (e.g. PyMuPDF find_tables) → stderr so stdout is only the JSON.
-        with contextlib.redirect_stdout(sys.stderr):
+        source = args.files[0]
+        name = "URL" if is_url(source) else _display_name(Path(source).name)
+        with (
+            _progress(args.progress, label, f"Reading {name}") as report,
+            contextlib.redirect_stdout(sys.stderr),
+        ):
             result = api.run(
-                args.files[0],
+                source,
                 deadline_ms=deadline_ms,
                 on_run_armed=armed_run_id.append,
                 **run_kwargs,
@@ -324,21 +440,23 @@ def cmd_parse(args) -> int:
         return 1
 
     schemas.validate_response(result)  # never print a non-conforming response
+    report(result["status"]["state"], elapsed=True)
     print(json.dumps(result, indent=2))
     return 0
 
 
-def _save_batch_items(env: dict, save_dir: str) -> None:
-    """--save-dir: write each succeeded item's inner response to <save-dir>/<relpath>.json (mirrors
-    compare's fan-out flag), so the per-backend envelopes are re-usable offline."""
-    root = Path(save_dir)
-    for item in env.get("items", []):
-        if item.get("state") != "succeeded" or not item.get("response"):
-            continue
-        rel = item["source"].get("relpath") or item["source"].get("filename")
-        out = root / f"{rel}.json"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(item["response"], indent=2))
+def _save_response(out: Path, response: dict) -> None:
+    """Publish one complete response even when another process watches the output folder."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    path = None
+    try:
+        with NamedTemporaryFile(dir=out.parent, mode="w", encoding="utf-8", delete=False) as temp:
+            path = Path(temp.name)
+            json.dump(response, temp, indent=2)
+        path.replace(out)
+    finally:
+        if path is not None:
+            path.unlink(missing_ok=True)
 
 
 def _page_number(raw: str) -> int:
@@ -376,16 +494,42 @@ def _cmd_parse_batch(args, overrides: dict, label: str) -> int:
     else:
         bkwargs["backend"] = args.backend
 
+    save_dir = Path(args.save_dir) if args.save_dir else None
+    defer_saves = False
+
+    def on_start(source) -> None:
+        name = "URL" if source.url else _display_name(source.relpath or source.filename)
+        report(f"Reading {name}")
+
     def on_progress(done: int, total: int, item) -> None:
         loc = item.source.relpath or item.source.filename
+        if save_dir and not defer_saves and item.state == "succeeded" and item.response:
+            _save_response(save_dir / f"{loc}.json", item.response)
         extra = (item.error.code if item.error else None) or ""
         # Per-item isolation (M6) means a failure never raises out of the batch, so this line is
         # the only place its message is read — stdout is the envelope, usually redirected to a file.
         if item.error and item.error.message:
             extra = f"{extra}: {item.error.message}"
-        print(f"[{done}/{total}] {loc} {item.state} {extra}".rstrip(), file=sys.stderr)
+        partial = (item.response or {}).get("status", {}).get("state") == "partial"
+        if partial:
+            extra = "(partial response)"
+        if args.progress is not False or item.error or partial:
+            name = "URL" if item.source.url else _display_name(loc)
+            line = f"[{done}/{total}] {name} {item.state} {extra}".rstrip()
+            sys.stderr.write(line + "\n")
+            sys.stderr.flush()
 
     def on_preflight(resolved, backend: str) -> None:
+        nonlocal defer_saves
+        if resolved:
+            report(f"Processing {len(resolved)} file{'s' if len(resolved) != 1 else ''}")
+        if save_dir:
+            # Preserve input order for duplicate destinations. Never replace a pending input.
+            inputs = {Path(s.ref.path).resolve() for s in resolved if s.ref.path}
+            targets = {
+                (save_dir / f"{s.ref.relpath or s.ref.filename}.json").resolve() for s in resolved
+            }
+            defer_saves = len(targets) != len(resolved) or bool(inputs & targets)
         # Both advisories describe what `api.run_batch` is about to do to a DIRECTLY NAMED backend:
         # unnamed requests and strategies resolve per item inside the router, so neither the rate nor the
         # concurrency cap below is knowable here — and run_batch skips the cap for them too.
@@ -427,7 +571,10 @@ def _cmd_parse_batch(args, overrides: dict, label: str) -> int:
         )
 
     try:
-        with contextlib.redirect_stdout(sys.stderr):  # backend chatter → stderr; stdout stays JSON
+        with (
+            _progress(args.progress, label, "Scanning inputs") as report,
+            contextlib.redirect_stdout(sys.stderr),  # backend chatter → stderr; stdout stays JSON
+        ):
             deadline_ms = (
                 int(args.deadline_s * 1000) if args.deadline_s is not None else None
             )  # BL-135: seconds on the CLI (human-friendly); ms internally (RunContext.deadline_ms)
@@ -439,14 +586,20 @@ def _cmd_parse_batch(args, overrides: dict, label: str) -> int:
                 deadline_ms=deadline_ms,
                 on_progress=on_progress,
                 on_preflight=on_preflight,
+                on_item_start=on_start,
                 **bkwargs,
             )
-        if args.save_dir:
-            _save_batch_items(env, args.save_dir)
+            if save_dir and defer_saves:
+                for item in env["items"]:
+                    if item["state"] == "succeeded" and item.get("response"):
+                        rel = item["source"].get("relpath") or item["source"]["filename"]
+                        _save_response(save_dir / f"{rel}.json", item["response"])
         # BL-84: moved inside this try/except (was after it) as a defense-in-depth backstop — ANY
         # future schema-conformance bug becomes a clean coded exit here, not a bare traceback after
         # every document has already parsed successfully.
         schemas.validate_batch_result(env)  # never print a non-conforming envelope
+        summary = env["summary"]
+        report(f"{summary['succeeded']} succeeded, {summary['failed']} failed", elapsed=True)
     except KeyboardInterrupt:
         # F3(b), batch sibling: a batch has no single run_id of its own (batch resume/coordination
         # is explicitly out of this tranche's scope — the single-document case is T3's whole
@@ -1764,6 +1917,15 @@ def _corpus_labels(inputs: list[str]) -> list[str]:
 def cmd_compare(args) -> int:
     """Compare N response envelopes (files) or fan one document across backends, then render the
     delta. Pure comparison; fan-out is CLI-only sugar over independent DIRECT parses."""
+    activity = "Preparing readers" if args.backends or args.all_ready else "Comparing saved results"
+    with _progress(args.progress, "compare", activity) as notify:
+        code = _run_compare(args, notify)
+    if code == 0:
+        notify("Done", elapsed=True)
+    return code
+
+
+def _run_compare(args, notify: Callable[[str], None]) -> int:
     import difflib
 
     from openreading.comparison import CompareInputError
@@ -1880,11 +2042,16 @@ def cmd_compare(args) -> int:
         deadline_ms = int(args.deadline_s * 1000) if args.deadline_s is not None else None
         # Fan-out is serial: deterministic subject order and one hosted call in flight at a time,
         # so a wide --all-ready run cannot stampede provider rate limits.
-        for bid in ids:
+        for index, bid in enumerate(ids, 1):
+            notify(f"Reading with {_display_name(bid)} ({index}/{len(ids)})")
             try:
                 with contextlib.redirect_stdout(sys.stderr):
                     r = api.run(doc, backend=bid, deadline_ms=deadline_ms)
             except _CLEAN_EXIT3_ERRORS as e:
+                # Readiness is checked before the backend sees this document.
+                if args.all_ready and isinstance(e, TerminalError):
+                    print(f"[{bid}] skipped: {e}", file=sys.stderr)
+                    continue
                 # missing creds → names vars + signup; a RetryableError (rate-limit exhaustion, or
                 # a poll job past its deadline/MAX_CONSECUTIVE_FAULTS) gets the same clean exit (BL-122).
                 # An UnsupportedFeatureError gets it too (BL-129) — this generic handler has no
@@ -1900,6 +2067,14 @@ def cmd_compare(args) -> int:
             sources.append("fanout")
             if save:
                 (save / f"{bid}.json").write_text(json.dumps(r, indent=2))
+        notify("Comparing results")
+        if len(responses) < 2:
+            print(
+                f"[compare] {len(responses)} of {len(ids)} ready backends returned a response. "
+                "A comparison needs at least two responses.",
+                file=sys.stderr,
+            )
+            return 3
     else:
         if len(args.inputs) < 2:
             print(
@@ -2025,15 +2200,17 @@ More: openreading help mcp""",
     "parse": """\
 Examples:
   openreading parse examples/ --backend pymupdf > all.json   # a whole folder
-  openreading parse examples/ --backend pymupdf --jobs 4 --save-dir out/
+  openreading parse in/ --backend claude --model opus --effort high --extract
+  openreading parse file.pdf --backend codex --model gpt-5.4
   openreading parse 'scans/**/*.png' --backend tesseract     # a glob, quoted
   openreading parse examples/john_smith_1000_2026_01.pdf --backend pymupdf
   openreading parse doc.pdf --backend google-gemini --schema fields.json
   openreading parse doc.pdf --strategy fast > run.json   # follow a plan
 
-One file or URL prints one response. A folder, a glob, or two or more
-arguments prints one batch-result over all of them. Unsupported formats are
-skipped in a batch. One file with an unsupported extension exits 3.
+One file or URL prints one response. A folder, glob or multiple files
+produce a batch. A reader's refusal becomes a failed item. An installed
+CLI can start a billable session for each selected file. Use a quoted
+glob such as 'examples/bank/*.pdf' to limit the files you send.
 
 Then:
   openreading help response      # understand the JSON and optional fields
@@ -2261,8 +2438,9 @@ diffs leads with a content verdict, then tables, types and block counts, so
 repackaged text never reads as missing text. When every subject is a
 batch-result from `parse <folder>`, documents pair across runs into a corpus
 report, so name each run after the backend that produced it. Fan-out runs
-serially, so --all-ready cannot stampede a rate limit. --from reads completed
-parallel outputs only. Sequential steps retain none. Races can cancel them.
+serially. --all-ready reports terminal backend failures on stderr and compares
+the remaining responses. --from reads completed parallel outputs only.
+Sequential steps retain none. Races can cancel them.
 Corpus mode refuses --baseline, --truth and --show-agreements.
 
 Then:
@@ -2270,8 +2448,8 @@ Then:
   openreading explain report.json    # the same delta, rendered as a table
 
 Exits: 0 ok. 2 misuse (under two subjects, an unknown fan-out backend,
---format diff with other than two, mixed subject kinds). 3 a fanned-out
-backend cannot run. 5 a bad envelope, or --from found none. 1 anything else.
+--format diff with other than two, mixed subject kinds). 3 a backend failed
+or skips left fewer than two results. 5 bad envelope or no candidates. 1 other.
 
 More: openreading help compare, openreading help chaining""",
     "explain": """\
@@ -2697,6 +2875,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Read one document, or a folder or glob of them, with one backend or one "
         "strategy, and print JSON on stdout.",
     )
+    _progress_option(parse)
     parse.add_argument(
         "files",
         nargs="+",
@@ -2714,11 +2893,11 @@ def build_parser() -> argparse.ArgumentParser:
     choose.add_argument(
         "--backend",
         default=None,
-        choices=sorted(known_backends()),
+        choices=sorted({*known_backends(), *_CLI_TOOLS}),
         # The choices still gate the value and still print in full on an invalid one; the metavar
         # only keeps fifteen slugs out of the usage line, where they buried the English.
         metavar="SLUG",
-        help="run one named backend (`openreading backends` lists the ids)",
+        help="run a named backend, or use claude or codex with --model",
     )
     choose.add_argument(
         "--strategy",
@@ -2734,6 +2913,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     choose.add_argument(
         "--config", default=None, metavar="PATH", help="path to an openreading.yaml"
+    )
+    choose.add_argument(
+        "--model",
+        metavar="ID",
+        help="required with --backend claude or codex without a profile of that name. "
+        "Optional on a saved installed CLI profile. Overrides its model for this run only. "
+        "Other backends, --strategy and --no-strategy reject this option",
+    )
+    choose.add_argument(
+        "--effort",
+        metavar="LEVEL",
+        help="override reasoning_effort for this run on an installed CLI reader, e.g. high. "
+        "Omit to keep the saved setting or the program's default. The program decides which "
+        "levels the model supports. Other backends, --strategy and --no-strategy reject this option",
     )
     ask = parse.add_argument_group("what to ask the backend for")
     ask.add_argument(
@@ -2757,16 +2950,17 @@ def build_parser() -> argparse.ArgumentParser:
         const="",
         default=None,
         metavar="INSTRUCTIONS",
-        help="request schema-driven field extraction. Without --schema it extracts the bank's "
-        "generic schema (`openreading schema show generic`). A named backend that cannot do it "
-        "refuses the run and exits 3 (unsupported_feature, nothing on stdout) rather than "
-        "silently dropping the ask. Takes an optional value, so name FILE before it",
+        help="add the generic schema to the request unless you supply --schema. "
+        "Some backends return their own fields or require a specific operation. "
+        "See `openreading help parse` for exceptions. Put FILE first because --extract "
+        "accepts optional instructions. Check typed_fields for the values you need. "
+        "A named backend that refuses extraction for a single file exits 3",
     )
     ask.add_argument(
         "--schema",
         default=None,
         metavar="NAME|FILE",
-        help="extract the fields a schema describes. NAME is a bank schema such as "
+        help="request specific fields even without --extract. NAME is a bank schema such as "
         "bank_statement, or bank_statement@v1 to pin a version (`openreading schema list`). "
         "FILE is a JSON Schema in JSON or YAML, and a value with a path separator or ending in "
         ".json, .yaml or .yml is a file, so write ./myschema for one with no extension. The "
@@ -2812,8 +3006,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         dest="save_dir",
         metavar="DIR",
-        help="also write each succeeded item's own response to DIR/<relpath>.json, which is "
-        "what `compare` reads",
+        help="save responses as items finish to DIR/<relpath>.json for `compare`. "
+        "This includes partial responses. Check response.status.state in the batch report",
     )
     budget = parse.add_argument_group("time and payload")
     budget.add_argument(
@@ -3004,6 +3198,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Show where two or more backends disagree on the same document, field by "
         "field and line by line.",
     )
+    _progress_option(compare)
     compare.add_argument(
         "inputs",
         nargs="*",
@@ -3020,7 +3215,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="comma-separated backend ids to fan out over one document. Fan-out is serial, so "
         "it cannot stampede a rate limit, and each backend is a full billed run",
     )
-    pick.add_argument("--all-ready", action="store_true", help="fan out over every ready backend")
+    pick.add_argument(
+        "--all-ready",
+        action="store_true",
+        help="try every ready backend, report terminal failures on stderr, and compare the "
+        "remaining responses",
+    )
     pick.add_argument(
         "--from",
         dest="from_response",
@@ -3044,8 +3244,8 @@ def build_parser() -> argparse.ArgumentParser:
         dest="deadline_s",
         metavar="SECONDS",
         help="absolute time budget override, in seconds, applied to every fanned-out backend. "
-        "Defaults to 120s for built-ins. Provider profiles allow 300s per chat call when "
-        "omitted. A non-positive value (0 or negative) means fail fast",
+        "Built-ins default to 120s. Endpoint profiles default to 300s per chat call "
+        "and CLI profiles to 300s per document. Zero or less means fail fast",
     )
     show = compare.add_argument_group("how it prints")
     show.add_argument(
@@ -3588,8 +3788,13 @@ _FILE_COMMANDS = frozenset(
 
 
 def _prescan_flags(argv: list[str]) -> dict[str, str | None]:
-    """The `--config` and `--env-file` values in argv, read before argparse runs."""
-    flags: dict[str, str | None] = {"--config": None, "--env-file": None}
+    """Read configuration choices and explicitly named readers before argparse checks backend ids."""
+    flags: dict[str, str | None] = {
+        "--config": None,
+        "--env-file": None,
+        "--backend": None,
+        "--backends": None,
+    }
     for i, arg in enumerate(argv):
         name, eq, value = arg.partition("=")
         if name in flags:
@@ -3626,8 +3831,14 @@ def _install_file_profiles(argv: list[str]) -> ConfigError | None:
         loaded = config.load(explicit)
     except ConfigError as e:
         return e
-    if loaded is not None:
+    if loaded is None:
+        install_profiles(None)
+    elif command in {"backends", "setup"}:
+        # Discovery can list a reader and check its sign-in without submitting a document.
         install_profiles(loaded.providers)
+    else:
+        named = [flags["--backend"], *(flags["--backends"] or "").split(",")]
+        install_profiles(loaded.profiles_for(*(n.strip() for n in named if n)))
     return None
 
 

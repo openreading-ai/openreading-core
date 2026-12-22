@@ -1,0 +1,96 @@
+{
+  "is_drawing": true,
+  "drawing_number": "CG-021",
+  "title": "CABLE GUIDE",
+  "revision": "A",
+  "sheet": "1 OF 1",
+  "units": "mm",
+  "observations": [
+    {
+      "view": "SECTION A-A",
+      "feature": "Assembled height",
+      "callout": "20.0 ASSEMBLED",
+      "basis": "printed"
+    },
+    {
+      "view": "SECTION A-A",
+      "feature": "Sleeve outside diameter",
+      "callout": "Ø16.0 OD",
+      "part_id": "2",
+      "basis": "printed"
+    },
+    {
+      "view": "SECTION A-A",
+      "feature": "Sleeve bore",
+      "callout": "Ø8.0 ID",
+      "part_id": "2",
+      "basis": "printed"
+    },
+    {
+      "view": "SECTION A-A",
+      "feature": "Exposed projection",
+      "callout": "14.0 EXPOSED",
+      "part_id": "2",
+      "basis": "printed"
+    },
+    {
+      "view": "PARTS PER ASSEMBLY",
+      "feature": "Base quantity",
+      "callout": "BASE 1",
+      "part_id": "1",
+      "basis": "printed"
+    },
+    {
+      "view": "PARTS PER ASSEMBLY",
+      "feature": "Sleeve quantity and reference",
+      "callout": "SLEEVE 1 CG-008 REV B",
+      "part_id": "2",
+      "basis": "printed"
+    },
+    {
+      "view": "ITEM 2 / SLEEVE",
+      "feature": "Sleeve length",
+      "callout": "FULL LENGTH 20.0 mm",
+      "part_id": "2",
+      "basis": "printed"
+    },
+    {
+      "view": "ITEM 2 / SLEEVE",
+      "feature": "Sleeve fit",
+      "callout": "FLUSH WITH UNDERSIDE OF BASE",
+      "part_id": "2",
+      "basis": "printed"
+    },
+    {
+      "view": "Sheet",
+      "feature": "General linear tolerance",
+      "callout": "X.X = ±0.1 mm",
+      "basis": "printed"
+    },
+    {
+      "view": "Sheet",
+      "feature": "General angular tolerance",
+      "callout": "ANGLES ±1°",
+      "basis": "printed"
+    },
+    {
+      "view": "Sheet",
+      "feature": "Scale restriction",
+      "callout": "DO NOT SCALE",
+      "basis": "printed"
+    },
+    {
+      "view": "Sheet",
+      "feature": "Material",
+      "callout": "ALUMINUM 6061-T6",
+      "basis": "printed"
+    },
+    {
+      "view": "Sheet",
+      "feature": "Finish",
+      "callout": "CLEAR ANODIZE",
+      "basis": "printed"
+    }
+  ],
+  "uncertainties": []
+}

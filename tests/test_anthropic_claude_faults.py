@@ -152,7 +152,8 @@ def test_client_is_built_from_the_resolved_api_key(monkeypatch):
     seen: dict = {}
 
     class _Stub:
-        def __init__(self, api_key, base_url) -> None:
+        def __init__(self, api_key, base_url, *, timeout=None) -> None:
+            assert timeout is None
             seen.update(api_key=api_key, base_url=base_url)
 
     monkeypatch.setattr(adapter_mod, "_RealAnthropicClient", _Stub)

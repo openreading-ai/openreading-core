@@ -278,12 +278,12 @@ def test_every_builtin_descriptor_declares_an_honest_probe_kind(slug):
     assert probe_kind(descriptor) in set(ProbeKind)
 
 
-def test_the_five_backends_with_real_probes_are_exactly_the_documented_set():
-    """Pins internal/design/liveness.md §4's table. A sixth probe appearing without the design doc
-    moving is the drift this catches."""
+def test_backends_with_probes_match_the_documented_set():
+    """Each catalogued probe kind has a corresponding liveness check."""
     probing = {s: probe_kind(make_adapter(s).descriptor).value for s in BUILTIN_ADAPTERS}
     assert {s: k for s, k in probing.items() if k != "none"} == {
         "docling": "endpoint",
+        "dxf": "local",
         "qwen-vl": "endpoint",
         "pymupdf": "local",
         "tesseract": "local",

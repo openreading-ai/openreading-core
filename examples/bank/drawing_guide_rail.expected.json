@@ -1,0 +1,27 @@
+{
+  "drawing_number": "GR-2048",
+  "buyer_part": "CB-00482",
+  "aliases": ["GR-109", "SL-08"],
+  "revision": "0",
+  "title": "GUIDE RAIL",
+  "material": "STEEL 1018, COLD DRAWN, PER MAT-14",
+  "finish": "NICKEL PLATE PER FN-08, CLASS 2. COPPER BASE 0.0002 IN, NICKEL TOPCOAT 0.0005 IN.",
+  "general_tolerances": {
+    "linear": ["X.XX = ±0.010", "X.XXX = ±0.002"],
+    "angular": "±1°",
+    "fractional": "±1/32 IN",
+    "straightness": "0.003 IN PER 12 IN"
+  },
+  "units": "inch",
+  "projection": "third_angle",
+  "standard": "ASME Y14.5-2018",
+  "scale": "1:1",
+  "sheet_number": 2,
+  "sheet_count": 3,
+  "sheet_size": "B",
+  "notes": [
+    "1. BREAK SHARP EDGES 0.010-0.020 IN.",
+    "2. MARK PART WITH DRAWING NUMBER AND REVISION ON THE UNDERSIDE AFTER PLATING.",
+    "3. KEEP BORES FREE OF COATING."
+  ]
+}

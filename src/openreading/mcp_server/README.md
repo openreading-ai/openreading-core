@@ -17,7 +17,10 @@ The profile exposes `openreading_import`, `openreading_get_document`, `openreadi
 Long work uses `openreading_start_import`, `openreading_list_imports`, `openreading_get_import`, and `openreading_cancel_import`.
 Selection returns `selection_unavailable` unless a trusted launcher explicitly supplies a local chooser.
 On the local Core launcher, call `openreading_backends` with `{}` for offline readiness.
-`found` gives variable names and sources. A profile's `env_ignored` lists environment keys withheld for its origin.
+`found` gives variable names and sources. An endpoint profile's `env_ignored` lists keys withheld for its origin.
+An explicitly configured Codex or Claude Code profile can appear in this offline inventory.
+The import tools still use the fixed local document profile. To select an installed CLI for extraction,
+use [the CLI or Python API](../adapters/README.md#installed-cli).
 The client-only launcher and launchers that delegate imports omit this tool. Query the configured
 Core server's `GET /v1/backends` for its own readiness when using HTTP.
 

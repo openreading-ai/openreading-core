@@ -21,11 +21,12 @@ pytestmark = pytest.mark.live
 _EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 # The proof document for each entry. `generic` reads the same statement as `bank_statement`.
 _DOCUMENT = {
-    "bank_statement": _EXAMPLES / "john_smith_1000_2026_01.pdf",
-    "generic": _EXAMPLES / "john_smith_1000_2026_01.pdf",
-    "rfq": _EXAMPLES / "bank" / "rfq_ardent_letter_quote.pdf",
-    "drawing_title_block": _EXAMPLES / "bank" / "drawing_mounting_bracket_asme.pdf",
-    "clinical_trial_agreement": _EXAMPLES / "bank" / "cta_pellucid_short.pdf",
+    "bank:bank_statement@v1": _EXAMPLES / "john_smith_1000_2026_01.pdf",
+    "bank:generic@v1": _EXAMPLES / "john_smith_1000_2026_01.pdf",
+    "bank:rfq@v2": _EXAMPLES / "bank" / "rfq_ardent_letter_quote.pdf",
+    "bank:drawing_observations@v1": _EXAMPLES / "bank" / "drawing_cable_guide.pdf",
+    "bank:drawing_title_block@v4": _EXAMPLES / "bank" / "drawing_display_stand.pdf",
+    "bank:clinical_trial_agreement@v1": _EXAMPLES / "bank" / "cta_pellucid_short.pdf",
 }
 
 
@@ -44,7 +45,7 @@ def test_a_bank_entry_runs_on_every_schema_capable_backend(backend, entry):  # p
     from tests.live_helpers import skip_unless_creds
 
     skip_unless_creds(backend)
-    document = _DOCUMENT[entry.name]
+    document = _DOCUMENT[entry.ref]
     resp = run(document, backend=backend, extraction_schema={"json_schema": entry.schema})
     assert resp["status"]["state"] in ("succeeded", "partial"), resp["status"]
     check = resp["schema_check"]

@@ -41,7 +41,7 @@ The product spec defines what you get, while the design record defines the propo
 `product/specs/hallucination-detection.product-spec.md` has product intent and no design record
 yet.
 
-**The four records predate the removal set and have not been re-scoped since.** Every one was written
+**The four September records predate the removal set and have not been re-scoped since.** Each was written
 against a router with three stages, and there is one lookup now. `intent.md` is the worst
 affected: its central lock reads "intent is read only by stage-3 scoring", and there is no stage
 3 to read it. Each file carries a dated warning at its head saying so. Re-scope before

@@ -175,7 +175,7 @@ readers the field paths, optional-value rules, and distinctions between outer re
 - ``schema_check`` (v0.4): how ``typed_fields`` measure up against the request's
   ``extraction_schema.json_schema``, present whenever the request carried one and a response
   came back. It holds ``schema_hash``, ``schema_ref`` (a bank name such as
-  ``bank:rfq@v1`` when the schema is exactly a bank entry, else null),
+  ``bank:rfq@v2`` when the schema is exactly a bank entry, else null),
   ``valid``, ``critical_ok``, ``fields[]`` (``path``, ``criticality``, ``status``), ``extra``,
   up to 50 ``errors[]`` and ``formats_unchecked``. ``openreading.derive.fields`` defines every
   rule, and ``openreading.router.finalize`` attaches it. The check reports and never acts.
@@ -201,11 +201,14 @@ readers the field paths, optional-value rules, and distinctions between outer re
     ``channel_unavailable_in_mode`` and ``channel_not_produced_by_operation`` (the capability
     exists, the operation or mode this run chose does not carry it), ``typed_fields_empty``,
     ``confidence_unavailable``, ``page_attribution_unavailable``, ``cost_unavailable``,
+    ``field_citation_unavailable`` (a requested field citation lacked independent source evidence),
+    ``pdf_render_dpi_reduced`` (a rendered page needed a lower resolution to fit its pixel budget),
     ``ocr_skipped`` (automatic local OCR disabled or missing its configured, verified assets).
   - the output is degraded: ``typed_fields_malformed`` (the vendor's structured output was not
     a JSON object, so the response is PARTIAL), ``typed_fields_unverified``,
     ``output_truncated``, ``interaction_incomplete`` (the vendor stopped before finishing),
-    ``partial_conversion`` (the converter or service returned some pages as failed), ``bbox_space_approximate``, ``ambiguous_page_provenance`` (unattributable text omitted),
+    ``delegated_reader`` (the active local profile names the provider used for this source),
+    ``partial_conversion`` (the converter could recover only some of the source evidence), ``bbox_space_approximate``, ``ambiguous_page_provenance`` (unattributable text omitted),
     ``text_provenance_fragmented`` (same-page text spans preserved separately without provider separator spaces),
     ``unreadable_pages`` (no page-addressable text), ``table_text_unavailable``
     (table text absent while structured table extraction is disabled), and
@@ -263,7 +266,7 @@ be restated here lives with the rest, in ``openreading.derive``. The invariants 
 guarantees at the Canon milestone, the ``0.5.0`` row of the manifest below. ``0.5.0`` there is a
 milestone label rather than a package version. The shipped package version is ``0.3.0``.
 
-Adapter descriptor (``adapter-descriptor.v0.8.json``)
+Adapter descriptor (``adapter-descriptor.v0.9.json``)
 -----------------------------------------------------
 A static, machine-readable declaration per adapter — the reason the router NEVER branches on
 backend type: credential resolution, execution, and the readiness UI read descriptor fields.
@@ -427,6 +430,8 @@ The labels below are milestone names, not released package versions: ``pyproject
 - 0.6.0 "Manifest": batch-result v0.1, corpus-report v0.1, adapter-descriptor v0.4.
 - 0.7.0 "Pulse" / "Plain": liveness-report v0.1, adapter-descriptor v0.5, strategy-config v0.2.
 - "One file": strategy-config v0.3 (the closed `policy` block).
+- Strategy config v0.8 adds an optional PDF renderer selection to OpenAI-compatible provider profiles.
+- Installed CLI profiles use strategy-config v0.7 and adapter-descriptor v0.9 for executable provisioning and CLI-managed authentication.
 - Ledger: adapter-descriptor v0.6 and v0.7, step v0.1, journal v0.1, leaderboard-report v0.1.
 - Security review (M12): request v0.2.
 - Provider profiles: strategy-config v0.5.
@@ -501,6 +506,8 @@ Schema version history (oldest first)
   ``openai-compatible`` profile with ``kind``, ``base_url``, ``model`` and an optional
   ``key_env`` variable NAME. ``openreading.config`` adds the checks a schema cannot express, such
   as refusing a name that shadows a built-in backend id.
+- Strategy config v0.6 adds optional ``pdf_dpi`` and ``reasoning_effort``
+  to provider profiles. These settings affect parsing and extraction.
 - Schema check: response v0.4 (additive over v0.3). It adds the optional top-level
   ``schema_check`` object and the three schema-check warning codes. ``schema_check.schema_ref``
   is a nullable string from the first cut, so naming a shipped schema needed no
@@ -587,7 +594,7 @@ REQUEST_SCHEMA_FILE = "request.v0.3.json"
 # v0.7 (Ledger T4a, AC-8) adds the optional `protocol_version` integer (optional here so this
 # schema stays additive over v0.6; the pydantic AdapterDescriptor model requires it with no
 # default — see that field's own comment for why the two layers deliberately diverge).
-DESCRIPTOR_SCHEMA_FILE = "adapter-descriptor.v0.8.json"
+DESCRIPTOR_SCHEMA_FILE = "adapter-descriptor.v0.9.json"
 # v0.3 (Strategies): the optional openreading.yaml orchestration grammar.
 # v0.2 (Plain, v0.7): the simple dialect's body grammar (plain_try/race/compare_body) + the
 # disagreement_over gate predicate — additive over v0.1 (config `version` const stays 1). Cut as
@@ -599,7 +606,8 @@ DESCRIPTOR_SCHEMA_FILE = "adapter-descriptor.v0.8.json"
 # key outside this set was already refused, one rung later. The config `version` const stays 1.
 # v0.5 (Provider profiles): the optional `providers:` block, named `openai-compatible` endpoints
 # that become backend ids. Additive over v0.4, so every v0.4 file still validates.
-STRATEGY_CONFIG_SCHEMA_FILE = "strategy-config.v0.5.json"
+# v0.6 adds optional PDF render and reasoning settings to the provider profile.
+STRATEGY_CONFIG_SCHEMA_FILE = "strategy-config.v0.8.json"
 # v0.4 (Compare): the read-only cross-backend comparison report (the openreading.comparison
 # docstring).
 # v0.5 (Canon): the `structure` finding code + content-first `headline`; finding-

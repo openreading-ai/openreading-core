@@ -256,11 +256,10 @@ FAQ
   fired or not (`orchestration.attempts[]`, decision records). `openreading explain` walks a run's
   decisions; engine runs replay exactly, and LLM-mode runs replay via `openreading replay
   --trace`.
-- **What does it use?** What you let it: `budget:` on any node and the operator-level `limits:`
-  ceiling bound the time a walk gets before dispatch, and `orchestration.attempts[]` names ALL of
-  them — winners, losers, shadows, judges, deciders — so you can count the calls a run made. No
-  price: core carries no rates, so join those counts to your own
-  provider invoice.
+- **What does it use?** The operator's `limits.max_duration_per_doc` sets the outer time limit.
+  A strategy or nested `steps` block can shorten it. A budget directly on a `backend` step
+  passes validation but has no effect. Inspect `orchestration.attempts[]` for the calls made
+  and use your provider invoice for prices.
 - **Can I keep using plain fallback lists?** Yes — a bare list is a valid strategy body and means
   exactly the legacy chain. Add `escalate_if: default` the day you want quality-based
   escalation; nothing else changes.

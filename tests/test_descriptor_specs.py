@@ -27,6 +27,7 @@ EXPECTED_CRED_KEYS = {
     "open-ocr": {"api_key"},
     "mistral-ocr": {"api_key"},
     "pymupdf": set(),
+    "dxf": set(),
     "tesseract": set(),
     "docling": set(),
     "docling_local": set(),
@@ -41,7 +42,7 @@ EXPECTED_CONFIG_KEYS = {
     "azure-document-intelligence": {"endpoint"},
     "google-document-ai": {"project_id", "processor_id", "location"},
     "google-gemini": {"model"},
-    "anthropic-claude": {"model"},
+    "anthropic-claude": {"model", "reasoning_effort", "max_tokens"},
     "docling": {"endpoint"},
     "docling_local": {"assets_path", "tesseract_cmd", "tessdata_path"},
     "liteparse": {"tessdata_path", "worker_memory_bytes"},
@@ -49,13 +50,13 @@ EXPECTED_CONFIG_KEYS = {
     "llamaparse-cost-effective": {"base_url"},
     "llamaparse-agentic": {"base_url"},
     "llamaparse-agentic-plus": {"base_url"},
-    "qwen-vl": {"endpoint", "model"},
+    "qwen-vl": {"endpoint", "model", "max_images_per_request"},
     "chunkr": {"base_url"},
     "nuextract": {"base_url"},
     "open-ocr": {"engine"},
     "mistral-ocr": {"model"},
 }
-LOCAL_NO_CONFIG = {"pymupdf", "tesseract"}
+LOCAL_NO_CONFIG = {"pymupdf", "tesseract", "dxf"}
 
 
 def test_all_descriptors_validate_against_v02_schema():

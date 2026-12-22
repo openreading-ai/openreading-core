@@ -409,7 +409,10 @@ def _check_credential_spec(desc: AdapterDescriptor, rec: Recorder) -> None:
                 "resource ids belong in config_spec (ctx.runtime), not credentials_spec",
             )
     prov = desc.provisioning
-    needs_env = prov.auth != "none" or any(m in prov.byo_mode for m in ("endpoint", "container"))
+    # Installed readers own their sign-in outside the credential broker.
+    needs_env = prov.auth not in ("none", "cli_managed") or any(
+        m in prov.byo_mode for m in ("endpoint", "container")
+    )
     if not needs_env:
         return
     if not desc.credentials_spec and not desc.config_spec:

@@ -10,6 +10,7 @@ import pytest
 
 from openreading.cli import app, main
 from openreading.readiness import BackendReadiness
+from openreading.types.errors import TerminalError
 from tests.fakes import make_envelope
 
 
@@ -119,6 +120,52 @@ def test_fanout_all_ready(tmp_path, capsys, fake_run, monkeypatch) -> None:
     report = json.loads(capsys.readouterr().out)
     assert {s["label"] for s in report["subjects"]} == {"pymupdf", "tesseract"}
     assert all(s["source"] == "fanout" for s in report["subjects"])
+
+
+@pytest.mark.parametrize(
+    ("selection", "successful", "expected_code"),
+    [
+        (["--all-ready"], {"pymupdf", "tesseract"}, 0),
+        (["--all-ready"], {"pymupdf"}, 3),
+        (["--all-ready"], set(), 3),
+        (["--backends", "dxf,pymupdf,tesseract"], {"pymupdf", "tesseract"}, 3),
+    ],
+)
+def test_fanout_terminal_reader_failure(
+    tmp_path, capsys, monkeypatch, selection, successful, expected_code
+):
+    doc = tmp_path / "input.pdf"
+    doc.touch()
+    save = tmp_path / "responses"
+    readers = ("dxf", "pymupdf", "tesseract")
+    calls = []
+
+    def readiness(adapter, *, broker=None):
+        name = adapter.descriptor.id
+        return BackendReadiness(slug=name, type="oss_library", extra_installed=True, ready=True)
+
+    def run(source, *, backend, **kwargs):
+        calls.append(backend)
+        if backend not in successful:
+            raise TerminalError("Cannot read the input format.")
+        return make_envelope(backend_id=backend)
+
+    monkeypatch.setattr(app, "known_backends", lambda: readers)
+    monkeypatch.setattr(app, "backend_readiness", readiness)
+    monkeypatch.setattr(app.api, "run", run)
+    assert main(["compare", str(doc), *selection, "--save-dir", str(save)]) == expected_code
+    out, err = capsys.readouterr()
+    if selection == ["--all-ready"]:
+        assert calls == list(readers)
+        assert set(p.stem for p in save.glob("*.json")) == successful
+        assert "[dxf] skipped: Cannot read the input format." in err
+        if expected_code == 0:
+            assert {subject["label"] for subject in json.loads(out)["subjects"]} == successful
+        else:
+            assert not out and f"{len(successful)} of 3" in err
+    else:
+        assert calls == ["dxf"] and not out
+        assert err.strip() == "[dxf] Cannot read the input format."
 
 
 def test_fanout_unknown_backend_exit_2(tmp_path, capsys, fake_run) -> None:

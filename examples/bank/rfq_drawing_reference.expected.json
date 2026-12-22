@@ -1,0 +1,22 @@
+{
+  "rfq_number": "RFQ-3401",
+  "buyer_organization": "Willow Desk Systems",
+  "issue_date": "2026-03-12",
+  "response_due": "2026-03-18T16:00:00Z",
+  "currency": "USD",
+  "required_certifications": [
+    "certificate of conformance"
+  ],
+  "line_items": [
+    {
+      "line": "1",
+      "description": "Cable Guide",
+      "drawing_ref": "CG-021",
+      "revision": "A",
+      "quantities": [
+        30
+      ],
+      "unit_of_measure": "units"
+    }
+  ]
+}

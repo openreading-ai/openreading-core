@@ -5,12 +5,97 @@ the code.
 
 ## What this is
 
-One unified API for document processing: one request shape, one response schema over many
-backends (hosted APIs, OSS libraries, self-hosted models). Three surfaces speak the vendored
-JSON Schemas in `src/openreading/schemas/`, which are the source of truth: the CLI, Python
+One unified API for document processing covers hosted APIs, libraries, self-hosted models and installed CLIs.
+Three surfaces speak the vendored JSON Schemas in `src/openreading/schemas/`, which are the source of truth: the CLI, Python
 (`openreading.run` / `route` / `compare`), and HTTP (`openreading serve`). The router never
 branches on backend type. Adapters self-describe with a static `AdapterDescriptor` plus 8
 methods.
+
+## Choosing extraction fields
+
+A backend is the reader OpenReading calls for a document. An extraction schema is a JSON Schema
+object that describes the fields you want. Customers can supply a different schema with each request
+without registering it in Core. The response format stays the same across backends.
+
+- Only bundled templates in `src/openreading/schema_bank/` resolve by name. Run `openreading schema list`
+  to discover them. Use `--schema rfq` for the latest version or `--schema rfq@v2` to pin it.
+- `--schema drawing_title_block` selects v4. Use `drawing_title_block@v4` to pin the same version across readers.
+  Request one drawing at a time. Use `dimensions[].scope` for the assembly, individual part or exposed projection.
+  Preserve `internal_diameter` separately from `overall_diameter`. Keep handling markings separate from export classifications.
+  Inspect `material_status` and `finish_status` alongside the warnings. Neither status substitutes for a missing specification.
+  An RFQ line can carry `drawing_ref`, `part_number` or both. Check the description for quantities and references.
+  Match `dimensions[].part_id` to `parts[].id` within each result. Verify derived spans against their printed components.
+- Keep reusable customer schemas with the application as JSON or YAML. Pass a file with `--schema ./fields.yaml`.
+  To adapt a template, run `openreading schema show rfq@v2 > my-rfq.json`.
+  Edit the copy, then pass `--schema ./my-rfq.json`.
+  Keep the schema file outside the input folder so the reader never receives it as a document.
+- In Python, pass `extraction_schema={"json_schema": schema}` to `openreading.run()`. Your application can
+  build `schema` as a dictionary. To load one, use `openreading.load_schema("./fields.yaml")` or `openreading.load_schema("rfq")`.
+- For `POST /v1/parse`, send the complete schema object in `extraction_schema.json_schema`. A bank name or
+  file path in that field returns HTTP 400. See the [HTTP example](src/openreading/server/README.md#serve-an-installed-cli-profile).
+- `--schema` requests extraction on its own. Add `--extract "Keep printed identifiers"` for instructions.
+  With no explicit schema, `--extract` or `extraction_schema={}` requests the bank's `generic` template.
+
+A CLI batch uses one schema for every file. A returned `document_type` never selects another schema.
+For a mixed packet, an application can request page types first, then request dimensions on selected drawing pages.
+
+Read returned values under `typed_fields`, for example `typed_fields.revision.value`. Check `schema_check.fields`
+for missing or invalid fields. An empty record can pass generic validation. Verify important values against the source.
+See `openreading help schema` for custom fields and criticality labels. Some hosted readers ignore schemas
+or require a specific operation. See `openreading help parse` for those exceptions.
+
+## Reading with Codex or Claude Code
+
+An installed CLI profile pairs a local program with a model under a backend name.
+For a single run without YAML, choose the installed program and a model the account can access.
+Each command below can spend credits on every file. Run only the selected reader on authorized inputs.
+
+```bash
+openreading parse inbox/ --backend claude --model claude-opus-5-5 --effort high --extract --save-dir claude-out > claude-batch.json
+openreading parse inbox/ --backend codex --model gpt-5.4 --effort high --extract --save-dir codex-out > codex-batch.json
+```
+
+For saved profiles, see [the complete example](examples/configs/17-installed-cli.yaml) and the [adapter guide](src/openreading/adapters/README.md#installed-cli).
+
+- Only `parse` accepts `--model` and `--effort`. The shortcuts require a model. Both flags are optional on a saved
+  `local-cli` profile. Omit both for other backends, `--strategy` and `--no-strategy`.
+- Each override applies to every file in this run and leaves YAML unchanged. Omit `--effort` to keep the saved
+  `reasoning_effort` or the program’s default. The recipe must support effort. The program decides which levels work.
+- Use the profile name with `--backend`, such as `codex-read` or `claude-read`. The corresponding
+  `tool` values are `codex` and `claude-code`. The Claude Code executable is `claude`.
+  Python, HTTP and strategies use configured profiles. The hosted `anthropic-claude` adapter has its own credentials.
+- Use `openreading backends` for offline discovery and `backends --check NAME` for a saved profile's sign-in.
+  The shortcuts above leave no saved entry for `backends` to list or check.
+  Select a file with `OPENREADING_CONFIG` for these commands. The `backends` command has no `--config` flag.
+  For example, `OPENREADING_CONFIG=examples/configs/17-installed-cli.yaml uv run openreading backends --check codex-read`
+  checks the installed program's sign-in without testing model access.
+- To use an installed CLI profile from a discovered project file, name that profile directly.
+  For strategies or default chains, pass a trusted file with `--config` or export `OPENREADING_CONFIG`.
+  HTTP also requires `allow_http: true` on the profile. Keep that opt-in in the operator's deployment file.
+- Put the input before `--extract` because that option accepts an optional instruction string.
+  Omit both `--extract` and `--schema` for transcription. Read `document.markdown` for the transcript.
+- Use `--progress` with `parse` or `compare` when capturing stderr to see starts and elapsed time.
+  Terminals show these automatically. Keep stderr separate from stdout when collecting JSON.
+  Use `--no-progress` to hide routine activity while retaining failure messages.
+- Keep both outputs outside the input folder. Completed files appear in `--save-dir` before the combined report.
+  Inspect `items[].state` and `items[].error` for failed files.
+  A `succeeded` item can contain a partial response. Check `response.status.state` and `response.warnings` before using the saved output.
+- Direct CLI profiles default to 300 seconds per document. Strategies share 120 seconds per document by default.
+  Raise the strategy limit with top-level `limits: {max_duration_per_doc: 10m}`. Check `orchestration.attempts`
+  before trusting a successful exit. A timed-out reader can leave an earlier result as the final answer.
+- Treat a live read as use of the operator's account and configured tools. The CLI may send content
+  off the machine or spend credits. A temporary working directory does not confine tools.
+- Keep invocation options in `src/openreading/adapters/local_cli/recipes.yaml` and saved model choices in profile YAML.
+  Use `tests/test_local_cli.py` for offline fixtures. The opt-in live tests use synthetic files and real accounts.
+
+For an authorized test with the sample configuration, check the model ID before the second command.
+The first command validates the file offline. The second uses Claude Code to read one synthetic document.
+
+```bash
+uv run openreading strategy validate --config examples/configs/17-installed-cli.yaml
+uv run openreading parse examples/bank/rfq_ardent_letter_quote.pdf \
+  --config examples/configs/17-installed-cli.yaml --backend claude-read --schema rfq
+```
 
 ## The one rule that shapes everything else
 
@@ -166,6 +251,7 @@ src/openreading/
   schemas/     vendored JSON Schemas + validator              (docstring: the contract, versions)
   types/       pydantic models + control-plane dataclasses
   adapters/    one package per backend + registry              (docstring: adding a backend)
+    local_cli/ installed reader profiles, recipes and process execution
   router/      driver + backend resolution (the caller's list, in the caller's order)
   strategies/  optional openreading.yaml orchestration         (docstrings: grammar in model.py,
                execution in engine.py, signals, decider, cookbook in presets.py, Plain in plain.py)
@@ -181,12 +267,11 @@ src/openreading/
   mcp_server/  nine stdio tools for the fixed local document profile, plus a readiness tool
   server/      `openreading serve`                             (docstring: endpoints, status codes)
   api.py          `run` / `route` / `compare` / `resume`       (docstring: exports and return shapes)
-  schema_io.py    `load_schema`: JSON or YAML schema files      (docstring: checks, quoting rule)
   config.py       the one reader of `openreading.yaml`         (docstring: discovery, policy.backends,
                                                                 provider profiles, strategies)
   credentials.py  BYO-key broker                               (docstring: precedence, per-backend vars)
   schema_bank/    named, versioned extraction schemas (YAML)     (docstring: names, versions, resolve)
-  schema_io.py    `load_schema`: the path rule over files and bank names
+  schema_io.py    `load_schema`: bank names and JSON or YAML files (docstring: path rule, checks, quoting)
   keychain.py     OS storage for secret variables saved through `keys` and `setup`
   readiness.py    is a backend runnable here, and which vars are missing
   liveness.py     is a backend answering right now
@@ -244,12 +329,10 @@ These belong here too, once they are built:
 - the intent schema and its routing mechanics
 - the translation stage and its profile grammar
 - every new backend, signal, verdict, or channel
-- the schema bank: a small set of default extraction schemas you pick by name, plus one generic
-  schema used when you ask for extraction without a schema
 
-The schema bank is the one curated catalog core ships. It earns the exception because a first
-extraction should not start with writing a JSON Schema. It stays small, and each entry carries
-its own proof:
+The schema bank is the one curated catalog Core ships. It gives callers a starting point for their first extraction.
+Keep domain-specific fields in templates. The router and adapters use the same request field for bundled and customer schemas.
+These requirements apply only when contributing a template to the bank.
 
 - a synthetic example document in `examples/` and an offline test that the schema accepts the
   expected record for it
