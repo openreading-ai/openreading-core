@@ -182,7 +182,7 @@ none means the backend declares no variable of that kind.
 | `mistral-ocr` | hosted_api | `mistral-ocr` | `MISTRAL_API_KEY` | `MISTRAL_OCR_MODEL` |
 | `nuextract` | hosted_api | `nuextract` | `NUEXTRACT_API_KEY` or `NUMIND_API_KEY` | `NUEXTRACT_BASE_URL` |
 | `open-ocr` | hosted_api | `open-ocr` | `OPENOCR_API_KEY` | `OPENOCR_ENGINE` |
-| `<profile>` (`openai-compatible`) | hosted_api with `key_env`, else self_hosted_model | `http`, plus `pymupdf` for PDF input | the profile's `key_env`, if set | none |
+| `<profile>` (`openai-compatible`) | hosted_api with `key_env`, else self_hosted_model | `http`, plus `pymupdf` or `pypdfium2` and Pillow for PDF input | the profile's `key_env`, if set | none |
 | `<profile>` (`local-cli`) | framework_loader | installed executable | sign-in managed by CLI | none |
 | `pulse` | hosted_api | `pulse` | `PULSE_API_KEY` | none |
 | `pymupdf` | oss_library | `pymupdf` | none | none |
@@ -591,6 +591,9 @@ providers:
     timeout_s: 1800
 ```
 
+- For extraction from UTF-8 text, supply `text/plain` without page selections. The model receives the original text.
+- Set `pdf_renderer: pdfium` to render with `pypdfium2` and Pillow. The default is `pymupdf`.
+  Install the selected renderer in the same Python environment as OpenReading.
 - `pdf_dpi` accepts integers from 72 through 600 and defaults to 150. Higher DPI produces
   larger images and may help small lettering if the model retains the extra resolution.
 - Both operations use the PDF's display rotation. Above 150 DPI, the target resolution is

@@ -11,11 +11,12 @@ Flow
 Both operations are INLINE: `submit()` makes the calls and returns a finished job.
 
 - parse: each selected PDF page becomes one PNG image, rasterized at the profile's `pdf_dpi`
-  (default 150) with `pymupdf`, and one
+  (default 150) with PyMuPDF by default or PDFium when the profile selects `pdf_renderer: pdfium`, and one
   `POST {base_url}/chat/completions` call. The call carries an `image_url` content part with a
   base64 data URL and a prompt asking for GitHub-flavored Markdown. An image document is sent as
   it is, as a single page.
-- extract: one call carries every selected page image, the caller's instructions, and
+- For UTF-8 plain text, extraction sends the original text as a separate content part without page numbers.
+- For visual extraction, one call carries every selected page image, the caller's instructions, and
   `response_format: {type: json_schema, json_schema: {name, schema}}` when the request has a JSON
   Schema. A request with instructions only sends `{type: json_object}`. The reply's JSON object
   becomes `typed_fields`, with schema mismatches reported separately in `schema_check`.
@@ -81,8 +82,10 @@ https://platform.openai.com/docs/api-reference/models/list (accessed 2026-11-20)
 from __future__ import annotations
 
 import base64
+import io
 import json
 import math
+import threading
 from contextlib import ExitStack
 from dataclasses import dataclass
 from time import monotonic
@@ -159,6 +162,7 @@ class ProviderProfile:
     reasoning_effort: str | None = None
     pdf_dpi: int = _DEFAULT_DPI
     timeout_s: int = _DEFAULT_TIMEOUT_S
+    pdf_renderer: str = "pymupdf"
 
 
 class OpenAICompatibleClient(Protocol):
@@ -250,12 +254,21 @@ def _descriptor(profile: ProviderProfile) -> AdapterDescriptor:
         capabilities=Capabilities(
             custom_schema_extraction="claimed",
             page_range_selection=True,
-            input_formats=["pdf (rasterized)", "png", "jpeg", "webp", "gif"],
+            input_formats=[
+                "pdf (rasterized)",
+                "png",
+                "jpeg",
+                "webp",
+                "gif",
+                "text/plain (extract)",
+            ],
         ),
         runtime=RuntimeProfile(
             version_pin=profile.model,
             serving="remote_endpoint",
-            system_deps=["pymupdf, to rasterize PDF pages"],
+            system_deps=["pypdfium2", "Pillow"]
+            if profile.pdf_renderer == "pdfium"
+            else ["pymupdf, to rasterize PDF pages"],
         ),
         output=Output(
             paradigms=[OutputParadigm.TOKEN_STREAM],
@@ -312,6 +325,8 @@ def _descriptor(profile: ProviderProfile) -> AdapterDescriptor:
     descriptor._profile_base_url = profile.base_url.rstrip("/")
     if profile.reasoning_effort is not None:
         descriptor._profile_read_settings["reasoning_effort"] = profile.reasoning_effort
+    if profile.pdf_renderer == "pdfium":
+        descriptor._profile_read_settings["pdf_renderer"] = profile.pdf_renderer
     if profile.pdf_dpi != _DEFAULT_DPI:
         descriptor._profile_read_settings["pdf_dpi"] = profile.pdf_dpi
     return descriptor
@@ -410,7 +425,21 @@ class OpenAICompatibleAdapter(BackendAdapter):
             )
             try:
                 renders: list[dict[str, Any]] = []
-                images = self._render(req, deadline, renders)
+                source_text = None
+                if mode == "extract" and req.document.mime_type == "text/plain":
+                    if req.pages:
+                        raise TerminalError(
+                            "Plain text has no selectable pages.", backend_code="unsupported_input"
+                        )
+                    try:
+                        source_text = self._bytes(req).decode("utf-8-sig")
+                    except UnicodeDecodeError as exc:
+                        raise TerminalError(
+                            "Plain text must be UTF-8.", backend_code="unsupported_input"
+                        ) from exc
+                    images = []
+                else:
+                    images = self._render(req, deadline, renders)
             except (RetryableError, TerminalError):
                 raise
             except Exception as e:  # noqa: BLE001
@@ -418,7 +447,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
 
             calls: list[tuple[int | None, dict[str, Any]]]
             if mode == "extract":
-                calls = [(None, self._extract_body(req, images))]
+                calls = [(None, self._extract_body(req, images, source_text))]
             else:
                 calls = [(page, self._parse_body(url)) for url, page in images]
 
@@ -460,7 +489,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
             payload={
                 "mode": mode,
                 "model": self.profile.model,
-                "page_count": len(images),
+                "page_count": None if source_text is not None else len(images),
                 "pages": pages,
                 "usage": totals or {},
                 **({"pdf_render": renders} if renders else {}),
@@ -506,7 +535,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
         }
 
     def _extract_body(
-        self, req: OpenReadingRequest, images: list[tuple[str, int]]
+        self, req: OpenReadingRequest, images: list[tuple[str, int]], source_text: str | None = None
     ) -> dict[str, Any]:
         es = req.extraction_schema
         instructions = (es.instructions if es else None) or ""
@@ -518,6 +547,8 @@ class OpenAICompatibleAdapter(BackendAdapter):
             else {"type": "json_object"}
         )
         content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+        if source_text is not None:
+            content.append({"type": "text", "text": source_text})
         for url, source_page in images:
             # A subset's first image can be page 47 in the source. Preserve that distinction
             # when an extraction asks for the page of a field or a repeated row.
@@ -536,14 +567,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
         msg = f"{context}: {e}" if context else str(e)
         return TerminalError(msg, backend_code=type(e).__name__)
 
-    def _render(
-        self,
-        req: OpenReadingRequest,
-        deadline: float | None,
-        renders: list[dict[str, Any]],
-    ) -> list[tuple[str, int]]:
-        """Each tuple is (data_url, source_page). `source_page` is the 1-based page number in
-        the source document, kept under page subsetting so pages are never renumbered."""
+    def _bytes(self, req: OpenReadingRequest) -> bytes:
         d = req.document
         data = base64.b64decode(d.bytes_base64) if d.bytes_base64 else None
         if data is None and d.path:
@@ -554,6 +578,18 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 f"{self.profile.name} needs document bytes or a path",
                 backend_code="unsupported_input",
             )
+        return data
+
+    def _render(
+        self,
+        req: OpenReadingRequest,
+        deadline: float | None,
+        renders: list[dict[str, Any]],
+    ) -> list[tuple[str, int]]:
+        """Each tuple is (data_url, source_page). `source_page` is the 1-based page number in
+        the source document, kept under page subsetting so pages are never renumbered."""
+        d = req.document
+        data = self._bytes(req)
         mime = (d.mime_type or "").lower()
         if mime == "application/pdf" or data[:5] == b"%PDF-":
             return self._rasterize(data, req, deadline, renders)
@@ -572,6 +608,8 @@ class OpenAICompatibleAdapter(BackendAdapter):
         deadline: float | None,
         renders: list[dict[str, Any]],
     ) -> list[tuple[str, int]]:
+        if self.profile.pdf_renderer == "pdfium":
+            return _pdfium_pages(data, req, deadline, renders, self._dpi)
         try:
             import pymupdf
         except ImportError as e:  # pragma: no cover - the dev group installs pymupdf
@@ -586,11 +624,7 @@ class OpenAICompatibleAdapter(BackendAdapter):
                 _remaining(deadline)
                 page = doc[index]
                 dpi = _render_dpi(page, self._dpi)
-                if self._dpi != _DEFAULT_DPI:
-                    render = {"page": index + 1, "dpi": dpi}
-                    if dpi != self._dpi:
-                        render["requested_dpi"] = self._dpi
-                    renders.append(render)
+                _record_render(renders, index, self._dpi, dpi)
                 png = page.get_pixmap(dpi=dpi).tobytes("png")
                 out.append((_data_url(png, "image/png"), index + 1))
             return out
@@ -710,6 +744,58 @@ class OpenAICompatibleAdapter(BackendAdapter):
         return CostReport(native_unit="token", native_quantity=float(total))
 
 
+def _record_render(renders: list[dict[str, Any]], index: int, target: int, dpi: int) -> None:
+    if target != _DEFAULT_DPI:
+        render = {"page": index + 1, "dpi": dpi}
+        if dpi != target:
+            render["requested_dpi"] = target
+        renders.append(render)
+
+
+# PDFium requires serialized access even when parallel reads use different documents.
+_pdfium_lock = threading.Lock()
+
+
+def _pdfium_pages(
+    data: bytes,
+    req: OpenReadingRequest,
+    deadline: float | None,
+    renders: list[dict[str, Any]],
+    target: int,
+) -> list[tuple[str, int]]:
+    try:
+        import pypdfium2
+        from PIL import Image  # noqa: F401
+    except ImportError as exc:
+        raise TerminalError(
+            "The selected PDFium renderer requires pypdfium2 and Pillow.",
+            backend_code="missing_dependency",
+        ) from exc
+
+    out = []
+    with _pdfium_lock, pypdfium2.PdfDocument(data, password=req.document.password) as doc:
+        for index in _selected(len(doc), req):
+            _remaining(deadline)
+            with ExitStack() as resources:
+                page = doc[index]
+                resources.callback(page.close)
+                width, height = page.get_size()
+
+                def fits(dpi: int, w: float = width, h: float = height) -> bool:
+                    scale = dpi / 72
+                    return math.ceil(w * scale) * math.ceil(h * scale) <= _MAX_RENDER_PIXELS
+
+                dpi = _limit_dpi(index, target, fits)
+                _record_render(renders, index, target, dpi)
+                bitmap = page.render(scale=dpi / 72)  # pyright: ignore[reportArgumentType]
+                resources.callback(bitmap.close)
+                stream = io.BytesIO()
+                with bitmap.to_pil() as image:
+                    image.save(stream, "PNG")
+                out.append((_data_url(stream.getvalue(), "image/png"), index + 1))
+    return out
+
+
 def _render_dpi(page: Any, target: int) -> int:
     """Use the largest supported integer resolution that fits the high-resolution raster budget."""
     if target <= _DEFAULT_DPI:
@@ -727,12 +813,16 @@ def _render_dpi(page: Any, target: int) -> int:
         height = math.ceil(bounds.y1) - math.floor(bounds.y0)
         return width * height <= _MAX_RENDER_PIXELS
 
-    if fits(target):
+    return _limit_dpi(page.number, target, fits)
+
+
+def _limit_dpi(index: int, target: int, fits: Any) -> int:
+    if target <= _DEFAULT_DPI or fits(target):
         return target
     low, high = 72, target - 1
     if not fits(low):
         raise TerminalError(
-            f"Source page {page.number + 1} exceeds 32 megapixels even at the minimum "
+            f"Source page {index + 1} exceeds 32 megapixels even at the minimum "
             f"resolution of 72 DPI (requested {target} DPI).",
             backend_code="render_limit",
         )

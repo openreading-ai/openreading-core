@@ -430,6 +430,7 @@ The labels below are milestone names, not released package versions: ``pyproject
 - 0.6.0 "Manifest": batch-result v0.1, corpus-report v0.1, adapter-descriptor v0.4.
 - 0.7.0 "Pulse" / "Plain": liveness-report v0.1, adapter-descriptor v0.5, strategy-config v0.2.
 - "One file": strategy-config v0.3 (the closed `policy` block).
+- Strategy config v0.8 adds an optional PDF renderer selection to OpenAI-compatible provider profiles.
 - Installed CLI profiles use strategy-config v0.7 and adapter-descriptor v0.9 for executable provisioning and CLI-managed authentication.
 - Ledger: adapter-descriptor v0.6 and v0.7, step v0.1, journal v0.1, leaderboard-report v0.1.
 - Security review (M12): request v0.2.
@@ -606,7 +607,7 @@ DESCRIPTOR_SCHEMA_FILE = "adapter-descriptor.v0.9.json"
 # v0.5 (Provider profiles): the optional `providers:` block, named `openai-compatible` endpoints
 # that become backend ids. Additive over v0.4, so every v0.4 file still validates.
 # v0.6 adds optional PDF render and reasoning settings to the provider profile.
-STRATEGY_CONFIG_SCHEMA_FILE = "strategy-config.v0.7.json"
+STRATEGY_CONFIG_SCHEMA_FILE = "strategy-config.v0.8.json"
 # v0.4 (Compare): the read-only cross-backend comparison report (the openreading.comparison
 # docstring).
 # v0.5 (Canon): the `structure` finding code + content-first `headline`; finding-

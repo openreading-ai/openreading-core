@@ -63,7 +63,8 @@ A CLI profile cannot set command arguments or an executable path. A trusted oper
 command through `openreading.adapters.local_cli.recipes`.
 
 For an endpoint, `kind`, `base_url` and `model` are required. `reasoning_effort` is optional and follows the
-endpoint default when omitted. `pdf_dpi` accepts integer targets from 72 through 600.
+endpoint default when omitted. Choose `pdf_renderer: pdfium` to rasterize with pypdfium2 and Pillow instead of the default PyMuPDF.
+`pdf_dpi` accepts integer targets from 72 through 600.
 For targets above 150, oversized pages use the highest resolution that fits within 32 megapixels.
 `timeout_s` is how many seconds one chat call may take, an integer from 1 through 86400.
 A slow local model writing a long JSON reply can need far more than the 300 second default.
@@ -193,7 +194,16 @@ _ALT_FILENAME = "openreading.yml"
 # (`scripts/new_adapter.py`), and the variable pattern is the conventional environment shape.
 _PROVIDER_KINDS = frozenset({"openai-compatible"})
 _PROVIDER_KEYS = frozenset(
-    {"kind", "base_url", "model", "key_env", "reasoning_effort", "pdf_dpi", "timeout_s"}
+    {
+        "kind",
+        "base_url",
+        "model",
+        "key_env",
+        "reasoning_effort",
+        "pdf_dpi",
+        "pdf_renderer",
+        "timeout_s",
+    }
 )
 _REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 _PROVIDER_REQUIRED = ("kind", "base_url", "model")
@@ -440,6 +450,8 @@ def _validated_profile(
         raise refuse(f"{at}/model", "must be a non-empty model id")
     if "reasoning_effort" in profile and profile["reasoning_effort"] not in _REASONING_EFFORTS:
         raise refuse(f"{at}/reasoning_effort", f"choose one of {', '.join(_REASONING_EFFORTS)}")
+    if profile.get("pdf_renderer", "pymupdf") not in ("pymupdf", "pdfium"):
+        raise refuse(f"{at}/pdf_renderer", "choose pymupdf or pdfium")
     if "pdf_dpi" in profile and (
         type(profile["pdf_dpi"]) is not int or not 72 <= profile["pdf_dpi"] <= 600
     ):

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased endpoint profiles
+
+- OpenAI-compatible extraction accepts plain UTF-8 text and sends the source without rendering or pagination.
+
+- Strategy config v0.8 accepts `pdf_renderer: pdfium` on OpenAI-compatible profiles. Install `pypdfium2` and Pillow to use it. Existing profiles keep their renderer.
+
 ## Unreleased hosted Claude extraction
 
 ### Added

@@ -159,6 +159,7 @@ _UNRELEASED = {
     "strategy-config.v0.5.json",
     "strategy-config.v0.6.json",
     "strategy-config.v0.7.json",
+    "strategy-config.v0.8.json",
     # Leaderboard (BL-160) — brand-new family this milestone (not yet byte-frozen):
     "leaderboard-report.v0.1.json",
     # Criticality scoring: per-backend weighted_f1, critical_pass_rate, n_critical_scored and
